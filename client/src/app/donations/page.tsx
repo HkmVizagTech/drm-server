@@ -402,15 +402,17 @@ export default function DonationsPage() {
       {/* The filtered sum is the number staff actually want when they slice by
           purpose or date - without it the page shows rows but never a total. */}
       {data && (
-        <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
           {/* The period sits under the money, which is where the eye already
               is - the number and what it covers should never be read apart. */}
+          <div className="col-span-2 sm:col-span-1">
           <StatTile
             label={hasFilters ? "Filtered total" : "All-time total"}
             value={currency(data.filteredAmount)}
             sub={`${number(data.total)} donations · ${windowLabel}`}
             accent="brand"
           />
+          </div>
           <StatTile
             label="Average donation"
             value={currency(data.total ? data.filteredAmount / data.total : 0)}
@@ -419,7 +421,15 @@ export default function DonationsPage() {
         </div>
       )}
 
-      <Toolbar onClear={clearFilters} activeCount={activeFilters}>
+      <Toolbar collapseOnPhone onClear={clearFilters} activeCount={activeFilters}>
+        <Field label="Search" htmlFor="donations-search" className="w-full flex-1 md:min-w-[15rem]">
+          <SearchInput
+            id="donations-search"
+            value={search}
+            onChange={setSearch}
+            placeholder="Donor, phone or receipt no…"
+          />
+        </Field>
         {/* The date comes first and takes the whole row. Every question this
             screen is opened with starts with a period - the day's takings, the
             month being reconciled, the financial year on an 80G query - and
@@ -430,16 +440,18 @@ export default function DonationsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 {/* A segmented control rather than buttons, because these show
                     which filter is on rather than offering an action. */}
-                <SegmentedControl
-                  options={QUICK_PERIODS}
-                  value={period}
-                  onChange={choosePeriod}
-                  size="sm"
-                />
+                <div className="hidden lg:block">
+                  <SegmentedControl
+                    options={QUICK_PERIODS}
+                    value={period}
+                    onChange={choosePeriod}
+                    size="sm"
+                  />
+                </div>
                 <Select
                   value={period}
                   onChange={choosePeriod}
-                  className="min-w-[13rem]"
+                  className="w-full min-w-[13rem] sm:w-auto"
                   ariaLabel="Date period"
                   options={[
                     // The empty value is both "no preset" and what a typed
@@ -455,7 +467,7 @@ export default function DonationsPage() {
             {/* A bare YYYY-MM-DD is what the server wants and what the date
                 input gives, so these two never go near new Date() on the way
                 out. */}
-            <Field label="From" htmlFor="donations-from" className="w-40">
+            <Field label="From" htmlFor="donations-from" className="w-[calc(50%-0.3rem)] sm:w-40">
               <Input
                 id="donations-from"
                 type="date"
@@ -463,7 +475,7 @@ export default function DonationsPage() {
                 onChange={(e) => chooseFrom(e.target.value)}
               />
             </Field>
-            <Field label="To" htmlFor="donations-to" className="w-40">
+            <Field label="To" htmlFor="donations-to" className="w-[calc(50%-0.3rem)] sm:w-40">
               <Input
                 id="donations-to"
                 type="date"
@@ -472,21 +484,13 @@ export default function DonationsPage() {
               />
             </Field>
           </div>
-          <p className="mt-1.5 text-xs text-ink-faint">
+          <p className="mt-1.5 hidden text-xs text-ink-faint md:block">
             A financial year here is the Indian one, 1 April to 31 March — the year an 80G receipt is counted
             in. Picking a preset clears the dates, and typing a date clears the preset: sent both, the server
             uses the dates and ignores the preset, so only one of the two is ever on screen.
           </p>
         </div>
 
-        <Field label="Search" htmlFor="donations-search" className="flex-1 min-w-[15rem]">
-          <SearchInput
-            id="donations-search"
-            value={search}
-            onChange={setSearch}
-            placeholder="Donor, phone or receipt no…"
-          />
-        </Field>
         <Field label="Purpose" className="flex-1 min-w-[9rem]">
           <Select value={purpose} onChange={(v) => setPurpose(v)} ariaLabel="Purpose">
             <option value="">All purposes</option>

@@ -115,8 +115,8 @@ export function ConfirmLog({
 
   const box =
     layout === "sheet"
-      ? `fixed inset-x-0 bottom-0 z-40 rounded-t-panel border-t-2 bg-surface px-4 pt-3 shadow-dialog pb-[calc(0.75rem+env(safe-area-inset-bottom))] ${
-          closing ? "border-danger" : "border-brand-600"
+      ? `fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-t-[1.5rem] border-t bg-surface px-5 pt-2.5 shadow-dialog pb-[calc(1rem+env(safe-area-inset-bottom))] ${
+          closing ? "border-danger" : "border-line-soft"
         }`
       : `mt-4 rounded-card border-2 p-3.5 shadow-raised ${closing ? "border-danger bg-danger-wash" : "border-brand-600 bg-brand-50"}`;
 
@@ -129,11 +129,11 @@ export function ConfirmLog({
       className={`fade-rise ${box}`}
     >
       <div className={layout === "sheet" ? "mx-auto max-w-2xl" : ""}>
-        {layout === "sheet" && <div className="mx-auto mb-2 h-1 w-10 rounded-pill bg-line-strong" aria-hidden />}
-        <p id="confirm-log-title" className={`text-base font-semibold leading-snug ${closing ? "text-danger" : "text-ink"}`}>
+        {layout === "sheet" && <div className="mx-auto mb-3 h-1.5 w-10 rounded-pill bg-neutral-300" aria-hidden />}
+        <p id="confirm-log-title" className={`font-semibold leading-snug ${layout === "sheet" ? "text-center text-lg" : "text-base"} ${closing ? "text-danger" : "text-ink"}`}>
           Save &ldquo;{outcome.label}&rdquo; for {name}?
         </p>
-        <div id="confirm-log-desc" className="mt-1 space-y-0.5 text-xs text-ink-muted">
+        <div id="confirm-log-desc" className={`mt-1 space-y-0.5 text-xs text-ink-muted ${layout === "sheet" ? "text-center" : ""}`}>
           {closing && (
             <p className="flex items-start gap-1.5 font-medium text-danger">
               <Icon name="alert" size={13} className="mt-px flex-none" />
@@ -277,7 +277,7 @@ export function ConfirmLog({
               loading={saving}
               disabled={!laterReady}
               onClick={() => onConfirm(true)}
-              className={layout === "sheet" ? "col-span-2" : ""}
+              className={layout === "sheet" ? "order-first col-span-2 h-14! rounded-2xl! text-lg" : ""}
             >
               {advanceLabel}
               {layout === "inline" && <kbd className="ml-1 text-2xs font-normal opacity-70">Enter</kbd>}

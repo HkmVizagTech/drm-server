@@ -14,7 +14,7 @@
 
 import { useMemo, useState } from "react";
 import { dueLabel } from "@/lib/format";
-import { Badge, Button, Icon, Skeleton, Spinner } from "@/components/ui";
+import { Avatar, Badge, Button, Icon, Skeleton, Spinner } from "@/components/ui";
 import { formatPhone, type RunListItem } from "@/lib/calling";
 
 const BEHIND = 3;
@@ -68,7 +68,7 @@ export function UpNextList({
 
   return (
     <div>
-      <ol className="divide-y divide-line-soft">
+      <ol className="space-y-0.5">
         {shown.map((it) => {
           const current = it.position === position;
           return (
@@ -78,19 +78,19 @@ export function UpNextList({
                 disabled={current || jumping !== null}
                 onClick={() => onJump(it.position)}
                 aria-current={current ? "true" : undefined}
-                className={`flex min-h-12 w-full items-center gap-2.5 rounded-control px-2 py-2 text-left transition-colors disabled:cursor-default ${
-                  current ? "bg-brand-50 ring-1 ring-inset ring-brand-200" : "hover:bg-sunken"
-                } ${it.state === "done" || it.state === "taken" ? "opacity-75" : ""}`}
+                className={`flex min-h-[3.25rem] w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors disabled:cursor-default ${
+                  current ? "bg-brand-50" : "hover:bg-sunken active:bg-neutral-100"
+                } ${it.state === "done" || it.state === "taken" ? "opacity-70" : ""}`}
               >
-                <span className="w-7 flex-none text-right text-2xs tabular-nums text-ink-faint">{it.position}</span>
+                <Avatar name={it.name || it.phone || "?"} size="md" />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className={`truncate text-sm ${current ? "font-semibold text-brand-800" : "text-ink"}`}>
+                    <span className={`truncate text-[15px] ${current ? "font-semibold text-brand-800" : "font-medium text-ink"}`}>
                       {it.name || formatPhone(it.phone)}
                     </span>
                     {it.nearly_gave && <Icon name="sparkle" size={12} className="flex-none text-warn" aria-label="Nearly gave" />}
                   </span>
-                  <span className="block truncate text-2xs text-ink-muted">
+                  <span className="block truncate text-xs text-ink-muted">
                     {current
                       ? "Now"
                       : [it.city, it.next_follow_up_at ? `follow-up ${dueLabel(it.next_follow_up_at)}` : null]

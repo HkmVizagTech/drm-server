@@ -132,9 +132,19 @@ export function ReminderBell() {
       {open && (
         <div
           aria-label="Reminders"
-          className="fade-rise absolute right-0 z-50 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] rounded-control border border-line-strong bg-surface shadow-float"
+          className="fade-rise fixed inset-x-3 top-16 z-50 overflow-hidden rounded-[22px] border border-black/5 bg-neutral-100 shadow-dialog sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[21rem]"
         >
-          <div className="flex items-center gap-1 border-b border-line-soft px-2 py-2">
+          <div className="flex items-center justify-between gap-3 px-3.5 pb-0.5 pt-3">
+            <h2 className="text-[17px] font-bold tracking-tight text-ink">Notifications</h2>
+            <Link
+              href={pane === "updates" ? "/calling/pending" : "/calling/reminders"}
+              onClick={() => setOpen(false)}
+              className="text-[13px] font-medium text-brand-700 hover:underline"
+            >
+              {pane === "updates" ? "Nearly gave" : "See all"}
+            </Link>
+          </div>
+          <div className="mx-2.5 mb-1.5 mt-1 flex gap-0.5 rounded-[9px] bg-neutral-200/70 p-0.5">
             {(
               [
                 { key: "updates", label: "Updates", n: unread },
@@ -145,8 +155,8 @@ export function ReminderBell() {
                 key={t.key}
                 type="button"
                 onClick={() => setPane(t.key)}
-                className={`inline-flex items-center gap-1.5 rounded-control px-3 py-1.5 text-sm font-medium ${
-                  pane === t.key ? "bg-brand-50 text-brand-800" : "text-ink-muted hover:bg-sunken"
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-[7px] px-3 py-1 text-[13px] font-medium transition-all ${
+                  pane === t.key ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"
                 }`}
               >
                 {t.label}
@@ -155,13 +165,6 @@ export function ReminderBell() {
                 )}
               </button>
             ))}
-            <Link
-              href={pane === "updates" ? "/calling/pending" : "/calling/reminders"}
-              onClick={() => setOpen(false)}
-              className="ml-auto px-2 text-xs text-brand-700 hover:underline"
-            >
-              {pane === "updates" ? "Nearly gave" : "See all"}
-            </Link>
           </div>
 
           {pane === "updates" && (
@@ -178,9 +181,9 @@ export function ReminderBell() {
                 piece of news that changes what a caller does next — including
                 not ringing someone who has already given. */}
             {conversions.length > 0 && (
-              <ul className="divide-y divide-line-soft bg-good-wash">
+              <ul className="space-y-1.5 p-2.5 pb-0">
                 {conversions.map((c) => (
-                  <li key={c.id} className="px-4 py-3">
+                  <li key={c.id} className="rounded-[14px] bg-good-wash p-3 shadow-flat">
                     <div className="mb-1">
                       <Badge tone="good" dot>
                         Donated
@@ -221,9 +224,9 @@ export function ReminderBell() {
                   : "No reminders right now."}
               </p>
             ) : (
-              <ul className="divide-y divide-line-soft">
+              <ul className="space-y-1.5 p-2.5">
                 {alerts.map((a) => (
-                  <li key={a.id + a.due_at} className="px-4 py-3">
+                  <li key={a.id + a.due_at} className="rounded-[14px] bg-surface p-3 shadow-flat">
                     <div className="flex items-baseline justify-between gap-2">
                       <Link
                         href={`/leads/${a.lead_id}`}
@@ -325,27 +328,29 @@ function Updates({
   }, [unread, onSeen]);
 
   if (!items.length) {
-    return <p className="px-4 py-6 text-center text-sm text-ink-muted">Nothing new. Failed payments and Sankalpam days show here.</p>;
+    return <p className="px-4 py-8 text-center text-sm text-ink-muted">Nothing new. Failed payments and Sankalpam days show here.</p>;
   }
   return (
-    <ul className="scroll-slim max-h-96 divide-y divide-line-soft overflow-y-auto">
+    <ul className="scroll-slim max-h-80 space-y-1.5 overflow-y-auto p-2.5">
       {items.map((n) => {
         const ng = n.kind === "nearly_gave";
         return (
-          <li key={n.id} className={`px-4 py-3 ${fresh.has(n.id) ? "bg-brand-50/70" : ""}`}>
+          <li key={n.id} className={`rounded-[14px] bg-surface p-3 shadow-flat ${fresh.has(n.id) ? "ring-1 ring-brand-300" : ""}`}>
             <div className="flex items-start gap-2.5">
               <span
-                className={`mt-0.5 grid h-7 w-7 flex-none place-items-center rounded-control ${
-                  ng ? "bg-warn-wash text-warn" : "bg-amber-100 text-amber-800"
+                className={`grid h-8 w-8 flex-none place-items-center rounded-[8px] text-white ${
+                  ng ? "bg-amber-500" : "bg-brand-600"
                 }`}
               >
-                <Icon name={ng ? "inbox" : n.kind === "seva_wall" ? "calendar" : n.kind === "patron" ? "userPlus" : "sparkle"} size={14} />
+                <Icon name={ng ? "inbox" : n.kind === "seva_wall" ? "calendar" : n.kind === "patron" ? "userPlus" : "sparkle"} size={17} weight="fill" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-ink">{n.title}</p>
-                {n.body && <p className="mt-0.5 text-xs text-ink-muted">{n.body}</p>}
-                <p className="mt-0.5 text-2xs text-ink-faint">{relativeDate(n.created_at)} · {clockTime(n.created_at)}</p>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="truncate text-[13.5px] font-semibold leading-tight text-ink">{n.title}</p>
+                  <p className="flex-none text-[11px] text-ink-faint">{clockTime(n.created_at)}</p>
+                </div>
+                {n.body && <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-ink-soft">{n.body}</p>}
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {ng && n.paid_since ? (
                     <Badge tone="good" dot>
                       Donated since

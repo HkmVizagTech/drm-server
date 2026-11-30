@@ -1,20 +1,13 @@
 "use client";
 
+// Who gives most, and who the temple's people are - as two plain lists, like the iPhone's grouped lists:
+// the section title above, one rounded card of rows under it.
+
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { apiClient } from "@/lib/api";
-import { number } from "@/lib/format";
-import {
-  Card,
-  CardHeader,
-  EmptyState,
-  MoneyCell,
-  PageHeader,
-  TableShell,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-} from "@/components/ui";
+import { currency, number } from "@/lib/format";
+import { Avatar, Card, EmptyState, Icon, PageHeader, Skeleton, StatTile } from "@/components/ui";
 
 interface TopDonor {
   id: string;
@@ -30,99 +23,82 @@ interface RoleCount {
 }
 
 export default function ReportsPage() {
-  const [topDonors, setTopDonors] = useState<TopDonor[]>([]);
-  const [roles, setRoles] = useState<RoleCount[]>([]);
+  const [topDonors, setTopDonors] = useState<TopDonor[] | null>(null);
+  const [roles, setRoles] = useState<RoleCount[] | null>(null);
 
   useEffect(() => {
-    apiClient.get<TopDonor[]>("/api/reports/donors/top").then(setTopDonors).catch(console.error);
-    apiClient.get<RoleCount[]>("/api/reports/people/roles").then(setRoles).catch(console.error);
+    apiClient.get<TopDonor[]>("/api/reports/donors/top").then(setTopDonors).catch(() => setTopDonors([]));
+    apiClient.get<RoleCount[]>("/api/reports/people/roles").then(setRoles).catch(() => setRoles([]));
   }, []);
+
+  const best = Math.max(1, ...(topDonors ?? []).map((d) => d.total_donated));
 
   return (
     <div>
-      <PageHeader
-        eyebrow="Insight"
-        title="Reports"
-        subtitle="Top donors and people by role."
-      />
+      <PageHeader eyebrow="Insight" title="Reports" subtitle="Top donors and people by role." />
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card>
-          <CardHeader
-            title="Top donors"
-            subtitle="By total given"
-            icon="rupee"
-          />
-          <TableShell>
-            <Thead>
-              <Th className="w-12">#</Th>
-              <Th>Donor</Th>
-              <Th align="right">Given</Th>
-            </Thead>
-            {topDonors.length === 0 ? (
-              <tbody>
-                <tr>
-                  <td colSpan={3}>
-                    <EmptyState
-                      icon="rupee"
-                      title="No donations yet"
-                      message="Top donors show here."
-                    />
-                  </td>
-                </tr>
-              </tbody>
-            ) : (
-              <Tbody>
-                {topDonors.map((d, i) => (
-                  <tr key={d.id}>
-                    <Td>
-                      <span className="grid h-6 w-6 place-items-center rounded-full bg-brand-50 text-2xs font-semibold tabular-nums text-brand-700">
-                        {i + 1}
-                      </span>
-                    </Td>
-                    <Td>
-                      <span className="block font-medium text-ink">{d.name}</span>
-                      <span className="block text-xs text-ink-muted">
-                        {number(d.donation_count)}{" "}
-                        {d.donation_count === 1 ? "donation" : "donations"}
-                      </span>
-                    </Td>
-                    <Td align="right">
-                      <MoneyCell value={d.total_donated} />
-                    </Td>
-                  </tr>
-                ))}
-              </Tbody>
-            )}
-          </TableShell>
-        </Card>
+      {/* People by role: one tile each, the way a widget shows a number. */}
+      <section className="mb-7">
+        <h2 className="mb-2 px-1 text-xl font-bold tracking-tight text-ink">People</h2>
+        {roles === null ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-24 w-full" />
+            ))}
+          </div>
+        ) : roles.length === 0 ? (
+          <Card padded={false}>
+            <EmptyState icon="users" title="No people yet" message="Donors, volunteers and devotees show here." />
+          </Card>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {roles.map((r) => (
+              <StatTile key={r.role} label={r.role.charAt(0).toUpperCase() + r.role.slice(1)} value={number(r.count)} icon="users" />
+            ))}
+          </div>
+        )}
+      </section>
 
-        <Card>
-          <CardHeader
-            title="People by role"
-            subtitle="Count of people in each role"
-            icon="users"
-          />
-          {roles.length === 0 ? (
-            <EmptyState
-              icon="users"
-              title="No people yet"
-              message="Donors, volunteers and devotees show here."
-            />
+      <section>
+        <div className="mb-2 flex items-baseline gap-2 px-1">
+          <h2 className="text-xl font-bold tracking-tight text-ink">Top donors</h2>
+          <span className="text-sm text-ink-muted">by total given</span>
+        </div>
+        <Card padded={false} className="overflow-hidden">
+          {topDonors === null ? (
+            <div className="space-y-2 p-4">
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-12 w-full" />
+              ))}
+            </div>
+          ) : topDonors.length === 0 ? (
+            <EmptyState icon="rupee" title="No donations yet" message="Top donors show here." />
           ) : (
             <ul className="divide-y divide-line-soft">
-              {roles.map((r) => (
-                <li key={r.role} className="flex items-center justify-between gap-4 py-2.5">
-                  <span className="text-sm capitalize text-ink-soft">{r.role}</span>
-                  <span className="text-sm font-semibold tabular-nums text-ink">
-                    {number(r.count)}
-                  </span>
+              {topDonors.map((d, i) => (
+                <li key={d.id}>
+                  <Link href={`/people/${d.id}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-sunken active:bg-neutral-100">
+                    <span className="w-5 flex-none text-center text-sm font-semibold tabular-nums text-ink-faint">{i + 1}</span>
+                    <Avatar name={d.name} size="lg" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px] font-semibold text-ink">{d.name}</span>
+                      <span className="mt-0.5 block text-[13px] text-ink-muted">
+                        {number(d.donation_count)} {d.donation_count === 1 ? "donation" : "donations"}
+                      </span>
+                      {/* A thin bar against the biggest giver, so the shape of giving is visible at a glance. */}
+                      <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-neutral-100">
+                        <span className="block h-full rounded-full bg-brand-500" style={{ width: `${Math.max(4, (d.total_donated / best) * 100)}%` }} />
+                      </span>
+                    </span>
+                    <span className="flex-none text-right text-[16px] font-semibold tabular-nums text-ink">{currency(d.total_donated)}</span>
+                    <Icon name="chevronRight" size={15} className="flex-none text-ink-faint" />
+                  </Link>
                 </li>
               ))}
             </ul>
           )}
         </Card>
-      </div>
+      </section>
     </div>
   );
 }

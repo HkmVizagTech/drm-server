@@ -30,7 +30,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { istDayPlus, istInputToISO, istInstant, istWeekday } from "@/lib/format";
-import { AlertPicker, Button, Card, Field, Icon, Input, SegmentedControl, Toggle, textareaClass, type ButtonVariant } from "@/components/ui";
+import { AlertPicker, Button, Card, Field, Icon, Input, SegmentedControl, Spinner, Toggle, textareaClass, type ButtonVariant, type IconName } from "@/components/ui";
 import { ALERT_OPTIONS, DEFAULT_ALERTS } from "@/lib/reminders";
 import { isClosingOutcome, retryWhen, type Disposition } from "@/lib/calling";
 
@@ -70,6 +70,24 @@ function chipClass(on: boolean): string {
 // wrong at a glance. Not red either: "please don't ring again" is an honest
 // answer to record, not a destructive act.
 const BAD_ENDINGS = ["not_interested", "invalid", "dnc"];
+/** The icon and tile colour an answer wears in the list, like the coloured squares in the iPhone's Settings. */
+function outcomeLook(d: Disposition): { icon: IconName; bg: string } {
+  const k = d.slug.toLowerCase();
+  if (/do_not_call|asked_not|dnc/.test(k)) return { icon: "prohibit", bg: "bg-danger" };
+  if (/wrong|not_exist|invalid/.test(k)) return { icon: "alert", bg: "bg-orange-500" };
+  if (/qr/.test(k)) return { icon: "qr", bg: "bg-indigo-500" };
+  if (/donat|paid|gave/.test(k)) return { icon: "checkCircle", bg: "bg-brand-600" };
+  if (/will_|pledge|promise/.test(k)) return { icon: "heart", bg: "bg-emerald-500" };
+  if (/interest/.test(k) && !/not_/.test(k)) return { icon: "star", bg: "bg-amber-500" };
+  if (/call_?back|later|follow/.test(k)) return { icon: "clock", bg: "bg-orange-500" };
+  if (/not_interest|decline|refus/.test(k)) return { icon: "thumbsDown", bg: "bg-neutral-400" };
+  if (/switch|off/.test(k)) return { icon: "power", bg: "bg-neutral-500" };
+  if (/coverage|network/.test(k)) return { icon: "wifiSlash", bg: "bg-neutral-500" };
+  if (/busy|unavailable/.test(k)) return { icon: "hourglass", bg: "bg-amber-500" };
+  if (/no_answer|not_answer|missed/.test(k)) return { icon: "phoneX", bg: "bg-neutral-400" };
+  return d.counts_connected ? { icon: "check", bg: "bg-brand-500" } : { icon: "phoneX", bg: "bg-neutral-400" };
+}
+
 function variantFor(d: Disposition): ButtonVariant {
   if (BAD_ENDINGS.includes(d.suggests_status ?? "")) return "secondary";
   return d.counts_connected ? "primary" : "secondary";
@@ -244,41 +262,46 @@ export function OutcomePanel({
     onPick(d);
   };
 
-  const button = (d: Disposition, variant: ButtonVariant) => {
+  // One answer, as a row in a list: a coloured icon, the words, and a tick once chosen.
+  const row = (d: Disposition) => {
     const key = keys.get(d.slug);
     const confirming = armed === d.slug;
     const picked = selected === d.slug;
     const closing = isClosingOutcome(d);
+    const look = outcomeLook(d);
     return (
-      <Button
+      <button
         key={d.slug}
-        size="lg"
-        variant={confirming || (picked && closing) ? "danger" : picked ? "primary" : variant}
+        type="button"
         disabled={saving !== null}
-        loading={saving === d.slug}
         onClick={() => tap(d)}
         aria-pressed={askFirst ? picked : undefined}
         data-outcome={d.slug}
-        // Wrapping allowed: "Asked not to be called" in half a phone's width
-        // would otherwise run out of its own button.
-        className={`h-auto! min-h-12 whitespace-normal! py-2 text-sm! leading-tight ${
-          picked ? `ring-4 ring-offset-1 ring-offset-surface ${closing ? "ring-red-300" : "ring-brand-300"}` : ""
-        } ${selected && !picked ? "opacity-70" : ""}`}
+        className={`flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2 text-left transition-colors disabled:cursor-default ${
+          picked ? (closing ? "bg-danger-wash" : "bg-brand-50") : "hover:bg-sunken active:bg-neutral-100"
+        } ${selected && !picked ? "opacity-60" : ""}`}
       >
-        {picked && <Icon name="check" size={16} className="flex-none" />}
-        {confirming ? "Tap again to confirm" : d.label}
-        {showKeys && shortcutsOn && key && (
-          <kbd className="ml-1 text-2xs font-normal opacity-60">{key}</kbd>
+        <span className={`grid h-8 w-8 flex-none place-items-center rounded-lg text-white ${confirming ? "bg-danger" : look.bg}`}>
+          {saving === d.slug ? <Spinner size={16} /> : <Icon name={look.icon} size={18} weight="fill" />}
+        </span>
+        <span className={`min-w-0 flex-1 text-[16px] leading-tight ${confirming || (picked && closing) ? "font-medium text-danger" : "text-ink"}`}>
+          {confirming ? "Tap again to confirm" : d.label}
+        </span>
+        {showKeys && shortcutsOn && key && <kbd className="text-2xs font-normal text-ink-faint">{key}</kbd>}
+        {picked ? (
+          <Icon name="check" size={18} weight="bold" className={closing ? "text-danger" : "text-brand-600"} />
+        ) : (
+          <Icon name="chevronRight" size={15} className="text-ink-faint" />
         )}
-      </Button>
+      </button>
     );
   };
 
   return (
-    <Card padded={false} className="p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
+    <div className="space-y-5">
+      <div className="flex items-end justify-between gap-3 px-1">
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-ink">How did it go?</p>
+          <h3 className="text-xl font-bold tracking-tight text-ink">How did it go?</h3>
           {logged && (
             <p className="mt-0.5 text-xs text-ink-muted">
               Saved: <span className="font-semibold text-ink">{logged}</span>
@@ -301,73 +324,71 @@ export function OutcomePanel({
         )}
       </div>
 
-      {after && <div className="mt-3">{after}</div>}
+      {after && <div>{after}</div>}
 
-      {/* Who rang whom. Off for an ordinary call; on when the donor rang
-          back - set already when the screen was opened with "They rang me". */}
-      <label
-        className={`mt-3 flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-card border px-3.5 py-2 text-sm transition-colors ${
-          inbound ? "border-info bg-info-wash text-sky-900" : "border-line-soft bg-sunken text-ink-soft"
-        }`}
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <Icon name="phone" size={15} className={`flex-none ${inbound ? "text-info" : "text-ink-muted"}`} />
-          <span className="min-w-0">
-            <span className="font-medium">They called me</span>
+      {/* Who rang whom, and how much was given on this call - plain rows. Off for an ordinary call; on when
+          the donor rang back - set already when the screen was opened with "They rang me". Amount is inline,
+          not a dialog: somebody is on the line. Blank falls back to what the lead was expected to give. */}
+      <Card padded={false} className="divide-y divide-line-soft overflow-hidden">
+        <label className="flex min-h-[3.25rem] cursor-pointer items-center justify-between gap-3 px-4 py-2 text-[16px]">
+          <span className="flex min-w-0 items-center gap-3">
+            <span className={`grid h-8 w-8 flex-none place-items-center rounded-lg text-white ${inbound ? "bg-sky-500" : "bg-neutral-400"}`}>
+              <Icon name="phoneIncoming" size={18} weight="fill" />
+            </span>
+            <span className="text-ink">They called me</span>
           </span>
-        </span>
-        <Toggle on={inbound} onChange={onInboundChange} label="They called me" />
-      </label>
+          <Toggle on={inbound} onChange={onInboundChange} label="They called me" />
+        </label>
+        <label htmlFor="donated-amount" className="flex min-h-[3.25rem] items-center justify-between gap-3 px-4 py-2 text-[16px]">
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="grid h-8 w-8 flex-none place-items-center rounded-lg bg-brand-600 text-white">
+              <Icon name="rupee" size={18} weight="bold" />
+            </span>
+            <span className="text-ink">Amount given</span>
+          </span>
+          <input
+            id="donated-amount"
+            value={form.donatedAmount}
+            onChange={(e) => form.setDonatedAmount(e.target.value.replace(/\D/g, ""))}
+            placeholder="Optional"
+            inputMode="numeric"
+            className="w-32 bg-transparent text-right tabular-nums text-ink outline-none placeholder:text-ink-faint"
+          />
+        </label>
+        {onLinkOther && (
+          <button
+            type="button"
+            onClick={onLinkOther}
+            className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2 text-left text-[16px] text-brand-700 hover:bg-sunken"
+          >
+            <span className="grid h-8 w-8 flex-none place-items-center rounded-lg bg-neutral-400 text-white">
+              <Icon name="link" size={18} weight="bold" />
+            </span>
+            <span className="flex-1">Gave from another number</span>
+            <Icon name="chevronRight" size={15} className="text-ink-faint" />
+          </button>
+        )}
+      </Card>
 
-      {/* How much, when they gave on this call. Inline, not a dialog: somebody
-          is on the line. Blank falls back to what the lead was expected to
-          give, and the donation is still recorded. */}
-      <div className="mt-4 flex flex-wrap items-end gap-x-3 gap-y-1">
-        <Field label="Amount given" htmlFor="donated-amount">
-          <div className="w-40">
-            <Input
-              id="donated-amount"
-              value={form.donatedAmount}
-              onChange={(e) => form.setDonatedAmount(e.target.value.replace(/\D/g, ""))}
-              placeholder="Optional"
-              inputMode="numeric"
-              className="tabular-nums"
-            />
-          </div>
-        </Field>
-
+      <div>
+        <p className="mb-1.5 px-4 text-[13px] font-medium text-ink-muted">Answered</p>
+        <Card padded={false} className="divide-y divide-line-soft overflow-hidden">
+          {connected.map((d) => row(d))}
+        </Card>
       </div>
-      {onLinkOther && (
-        // A plain button: the label wraps at phone width.
-        <button
-          type="button"
-          onClick={onLinkOther}
-          className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-left text-sm font-medium text-brand-700 underline-offset-2 hover:underline"
-        >
-          <Icon name="link" size={14} className="flex-none" />
-          <span>Gave from another number</span>
-        </button>
-      )}
 
-      <div className="mt-4">
-        <p className="mb-2 text-2xs font-semibold uppercase tracking-[0.08em] text-ink-muted">Answered</p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {connected.map((d) => button(d, variantFor(d)))}
-        </div>
-      </div>
-
-      <div className="mt-4">
-        <p className="mb-2 text-2xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
-          Not answered
-        </p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{unanswered.map((d) => button(d, "secondary"))}</div>
-        <p className="mt-2 text-xs text-ink-muted">We&apos;ll try them again {retryWhen(retryAfterDays)}.</p>
+      <div>
+        <p className="mb-1.5 px-4 text-[13px] font-medium text-ink-muted">Not answered</p>
+        <Card padded={false} className="divide-y divide-line-soft overflow-hidden">
+          {unanswered.map((d) => row(d))}
+        </Card>
+        <p className="mt-2 px-4 text-xs text-ink-muted">We&apos;ll try them again {retryWhen(retryAfterDays)}.</p>
       </div>
 
       {confirm}
 
       {/* ------------------------------------------------- the optional extras */}
-      <div className="mt-5 space-y-3 border-t border-line-soft pt-4">
+      <Card className="space-y-3">
         {/* The raw element: the N shortcut focuses this through a ref and the
             Textarea component does not take one. Same classes either way. */}
         <textarea
@@ -515,7 +536,7 @@ export function OutcomePanel({
             Add call time
           </Button>
         )}
-      </div>
-    </Card>
+      </Card>
+    </div>
   );
 }

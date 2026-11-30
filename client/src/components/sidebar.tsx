@@ -192,18 +192,13 @@ function readOpen(): Record<string, boolean> {
   }
 }
 
-function Count({ n, tone }: { n: number; tone: "wa" | "amber" | "danger" }) {
-  const bg = tone === "wa" ? "bg-[#25D366]" : tone === "danger" ? "bg-danger" : "bg-amber-500";
-  return (
-    <span className={`ml-auto grid h-5 min-w-5 flex-none place-items-center rounded-full px-1.5 text-2xs font-semibold tabular-nums text-white ${bg}`}>
-      {n > 99 ? "99+" : n}
-    </span>
-  );
-}
-
-export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
+/**
+ * What this person's menu is: the groups they may see, where they are, and the number to show beside each
+ * link. One place, so the side menu (a phone's drawer) and the top bar (a laptop) can never disagree.
+ */
+export function useNav() {
   const pathname = usePathname();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   // Late, due now, or due today. Counting every future reminder would leave a permanent number beside
   // Reminders that means nothing and gets ignored within a week - worse than no badge at all.
   const { dueCount, sankalpam, patrons } = useCallingAlerts();
@@ -223,7 +218,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
     .filter((g) => g.items.length > 0);
 
   // ONE ITEM IS ACTIVE, NEVER TWO. navLocation resolves by longest match - the same rule the breadcrumb
-  // uses - so the sidebar and the trail at the top of the page can never name different sections.
+  // uses - so the menu and the trail at the top of the page can never name different sections.
   const here = navLocation(pathname);
   const activeHref = here?.item.href ?? null;
 
@@ -234,6 +229,23 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
     if (href === "/calling/reminders" && dueCount > 0) return { n: dueCount, tone: "danger" };
     return null;
   };
+
+  return { groups, here, activeHref, badge, pathname };
+}
+
+export function Count({ n, tone }: { n: number; tone: "wa" | "amber" | "danger" }) {
+  // One accent for "something is waiting", red only for "late": calm, not a rainbow of badges.
+  const bg = tone === "danger" ? "bg-danger" : "bg-brand-600";
+  return (
+    <span className={`ml-auto grid h-5 min-w-5 flex-none place-items-center rounded-full px-1.5 text-2xs font-semibold tabular-nums text-white ${bg}`}>
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
+
+export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
+  const { user, logout } = useAuth();
+  const { groups, here, activeHref, badge, pathname } = useNav();
 
   // What the person opened or closed is remembered. Until they have chosen, the section they are in is
   // open and the rest are shut. Read after mount - the server render has no localStorage.
@@ -258,7 +270,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
 
   const linkClass = (active: boolean) =>
     `group relative flex items-center gap-2.5 rounded-control text-[13.5px] transition-colors ${
-      active ? "bg-brand-50 font-semibold text-brand-800" : "text-ink-soft hover:bg-sunken hover:text-ink"
+      active ? "bg-neutral-200/60 font-medium text-ink" : "text-ink-soft hover:bg-neutral-100 hover:text-ink"
     }`;
 
   return (
@@ -280,10 +292,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
       </div>
 
       <nav aria-label="Menu" className="flex-1 overflow-y-auto px-3 pb-4">
-        {groups.map((g) => {
+        {groups.map((g, gi) => {
           if (g.pinned) {
             return (
-              <div key={g.heading} className="mb-3 space-y-0.5 border-b border-line-soft pb-3">
+              <div key={g.heading} className="space-y-0.5">
                 {g.items.map((item) => {
                   const active = item.href === activeHref;
                   const b = badge(item.href);
@@ -293,14 +305,15 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
                       href={item.href}
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
-                      className={`${linkClass(active)} px-3 py-2.5 font-medium`}
+                      className={`${linkClass(active)} px-3 py-2`}
                     >
-                      <Icon name={item.icon} size={18} className={active ? "text-brand-600" : "text-ink-muted group-hover:text-ink-soft"} />
+                      <Icon name={item.icon} size={18} weight={active ? "fill" : "regular"} className={active ? "text-ink" : "text-ink-muted group-hover:text-ink-soft"} />
                       <span className="truncate">{item.label}</span>
                       {b && <Count n={b.n} tone={b.tone} />}
                     </Link>
                   );
                 })}
+                <p className="px-3 pb-1 pt-5 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Workspace</p>
               </div>
             );
           }
@@ -317,11 +330,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
                 onClick={() => toggle(g.heading)}
                 aria-expanded={open}
                 aria-controls={panel}
-                className={`flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-left text-[13.5px] font-semibold transition-colors hover:bg-sunken ${
+                className={`flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-left text-[13.5px] font-medium transition-colors hover:bg-neutral-100 ${
                   containsActive ? "text-ink" : "text-ink-soft"
                 }`}
               >
-                <Icon name={g.icon} size={18} className={containsActive ? "text-brand-600" : "text-ink-muted"} />
+                <Icon name={g.icon} size={18} weight={containsActive ? "fill" : "regular"} className={containsActive ? "text-ink" : "text-ink-muted"} />
                 <span className="truncate">{g.heading}</span>
                 {!open && waiting > 0 && (
                   <span className="ml-auto mr-1 grid h-5 min-w-5 place-items-center rounded-full bg-danger px-1.5 text-2xs font-semibold tabular-nums text-white">
@@ -362,7 +375,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
       <div className="border-t border-line-soft p-3">
         {user && (
           <div className="mb-1 flex items-center gap-2.5 rounded-control px-2 py-2">
-            <span className="grid h-8 w-8 flex-none place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-800 ring-1 ring-inset ring-brand-500/25">
+            <span className="grid h-8 w-8 flex-none place-items-center rounded-full bg-brand-600 text-xs font-semibold text-white">
               {user.name?.[0]?.toUpperCase() ?? "?"}
             </span>
             <div className="min-w-0">
@@ -373,7 +386,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
         )}
         <button
           onClick={logout}
-          className="flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-left text-sm text-ink-muted transition-colors hover:bg-sunken hover:text-danger"
+          className="flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-left text-sm text-ink-muted transition-colors hover:bg-neutral-100 hover:text-danger"
         >
           <Icon name="logout" size={16} />
           Sign out

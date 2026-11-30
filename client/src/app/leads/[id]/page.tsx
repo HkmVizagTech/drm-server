@@ -127,6 +127,10 @@ interface Donation {
   created_at: string;
 }
 
+// The small round-cornered buttons under the big Call button: icon over label, like the iPhone's contact card.
+const TILE =
+  "flex h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl border border-line-soft bg-surface px-2 text-xs font-semibold text-brand-700 shadow-flat transition-colors hover:bg-sunken active:bg-neutral-100";
+
 export default function LeadDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -245,46 +249,65 @@ export default function LeadDetailPage() {
 
   return (
     <div>
-      <PageHeader
-        eyebrow="Calling"
-        title={lead.name || "No name"}
-        subtitle={`${formatPhone(lead.phone)}${lead.alt_phone ? ` · also ${formatPhone(lead.alt_phone)}` : ""}${lead.city ? ` · ${lead.city}` : ""}${lead.email ? ` · ${lead.email}` : ""}`}
-        actions={
-          <>
-            <Button variant="secondary" icon="arrowLeft" onClick={() => router.back()}>
-              Back
-            </Button>
-            {/* THE BUTTON THAT WAS MISSING.
-                AddReminderDialog has been in this file, fully built and
-                commented as "the one that was missing", with nothing anywhere
-                calling setRemindOpen(true) - so raising a promise from a
-                donor's own record was unreachable, and the reminders the page
-                already fetched were never drawn either. Both are wired now. */}
-            <Button variant="secondary" icon="bell" onClick={() => setRemindOpen(true)}>
+      {/* The person, as a contact card: who they are, one big Call button, and the three things people do next.
+          The same shape as the call screen, so a lead looks the same wherever you meet them. */}
+      <div className="mb-6">
+        <button
+          type="button"
+          onClick={() => router.back()}
+          className="-ml-2 mb-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-[15px] font-medium text-brand-700 hover:bg-neutral-200/60"
+        >
+          <Icon name="chevronLeft" size={18} />
+          Back
+        </button>
+        <div className="mx-auto flex max-w-md flex-col items-center text-center">
+          <span
+            aria-hidden
+            className="grid h-20 w-20 place-items-center rounded-full bg-gradient-to-br from-brand-400 to-brand-700 text-3xl font-semibold text-white shadow-raised"
+          >
+            {(lead.name?.trim()?.[0] ?? "?").toUpperCase()}
+            {lead.name?.trim().split(/\s+/)[1]?.[0]?.toUpperCase() ?? ""}
+          </span>
+          <h1 className="mt-3 break-words text-[1.85rem] font-bold leading-tight tracking-tight text-ink">{lead.name || "No name"}</h1>
+          <p className="mt-1 text-[15px] tabular-nums text-ink-muted">
+            {`${formatPhone(lead.phone)}${lead.alt_phone ? ` · also ${formatPhone(lead.alt_phone)}` : ""}`}
+          </p>
+          {(lead.city || lead.email) && <p className="mt-0.5 text-sm text-ink-muted">{[lead.city, lead.email].filter(Boolean).join(" · ")}</p>}
+        </div>
+
+        {/* Through the call screen, so the outcome is logged here instead of the call happening somewhere DRM
+            never hears about. Back returns to this page. */}
+        <div className="mx-auto mt-4 max-w-md space-y-2.5">
+          <Link
+            href={callHref(lead.id, `/leads/${lead.id}`)}
+            className={buttonClass("primary", "lg", "w-full !h-14 !rounded-2xl text-lg tabular-nums shadow-raised")}
+          >
+            <Icon name="phone" size={22} weight="fill" />
+            Call {formatPhone(lead.phone)}
+          </Link>
+          <div className="grid grid-cols-3 gap-2.5">
+            {/* THE BUTTON THAT WAS MISSING. AddReminderDialog was fully built with nothing calling
+                setRemindOpen(true) - so raising a promise from a donor's own record was unreachable. */}
+            <button type="button" onClick={() => setRemindOpen(true)} className={TILE}>
+              <Icon name="bell" size={21} />
               Remind me
-            </Button>
-            <Button variant="secondary" icon="edit" onClick={() => setEditingContact(true)}>
-              Edit contact
-            </Button>
-            {/* A donor ringing back: the same call screen, with the call
-                logged as one they made. */}
-            <Button
-              variant="secondary"
-              icon="phone"
+            </button>
+            {/* A donor ringing back: the same call screen, with the call logged as one they made. */}
+            <button
+              type="button"
               onClick={() => router.push(callHref(lead.id, `/leads/${lead.id}`, { inbound: true }))}
+              className={TILE}
             >
+              <Icon name="phoneIncoming" size={21} />
               They rang me
-            </Button>
-            {/* Through the call screen, so the outcome is logged here instead
-                of the call happening somewhere DRM never hears about. Back
-                returns to this page. */}
-            <Link href={callHref(lead.id, `/leads/${lead.id}`)} className={buttonClass("primary", "md")}>
-              <Icon name="phone" size={15} />
-              Call {formatPhone(lead.phone)}
-            </Link>
-          </>
-        }
-      />
+            </button>
+            <button type="button" onClick={() => setEditingContact(true)} className={TILE}>
+              <Icon name="edit" size={21} />
+              Edit contact
+            </button>
+          </div>
+        </div>
+      </div>
 
       {error && <Alert tone="danger" onDismiss={() => setError(null)}>{error}</Alert>}
 

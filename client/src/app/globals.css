@@ -20,22 +20,10 @@
 
    THE PALETTE
 
-   Four surface colours were chosen for this project:
-     #F0FFDF  pale green   - sidebar
-     #EBF4F6  pale blue    - page plane behind cards
-     #A8DF8E  light green  - active/selected fills
-     #ACBAC4  grey-blue    - hairlines and borders
-
-   None of those four can carry text or a button: measured against white they
-   land between 1.05:1 and 1.99:1, far below the 4.5:1 needed for text and the
-   3:1 needed for UI. They are surfaces. The accent is a deeper green from the
-   same family (#2b6e2f, 6.2:1 on white) for buttons, links and active state,
-   with #A8DF8E as the soft fill behind dark green text (5.9:1).
-
-   The full 50-900 ramp below is built around those two so that hover, pressed,
-   focused and disabled states are steps on one scale rather than opacity
-   tricks. An interface where every state is `hover:opacity-90` reads as flat,
-   which was the complaint this work started from.
+   True neutrals plus the temple's green. Text is near-black down to a mid grey; surfaces are white on a very
+   pale grey page; borders are hairlines. The accent is the green ramp, kept to buttons, what is chosen, links
+   and focus. Green, amber and red mean one thing each - good, careful, wrong -
+   and are never used for decoration.
 
    This admin is deliberately light-only - staff use it beside printed receipt
    books and the live site, and an automatic dark flip would invert tables and
@@ -43,7 +31,9 @@
 --------------------------------------------------------------------------- */
 
 :root {
-  /* ---- brand ramp ------------------------------------------------------ */
+  /* ---- the accent: the temple's green. Everything that is chosen, linked or acted on reads from this
+          ramp, so the theme changes here and nowhere else. 600 is the button and link colour (6.2:1 on
+          white); 50-100 are the quiet fills behind selected things. ---------------------------------- */
   --brand-50: #f2faec;
   --brand-100: #e0f4d2;
   --brand-200: #c6e9ad;
@@ -56,19 +46,17 @@
   --brand-900: #163b1d;
 
   /* ---- surfaces -------------------------------------------------------- */
-  --page: #f4f7f9;
-  --sidebar: #ffffff;
+  --page: #f2f2f7;
+  --sidebar: #f9f9fb;
   --surface: #ffffff;
-  /* One step back from --surface, for table headers, toolbars and the inside
-     of a well. Having a named second surface is what stops six files each
-     inventing their own bg-slate-50/80. */
-  --surface-sunken: #f6f9fa;
+  /* One step back from --surface, for table headers, hover rows and the inside of a well. */
+  --surface-sunken: #f7f7fa;
   --surface-raised: #ffffff;
 
   /* ---- lines ----------------------------------------------------------- */
-  --line: #acbac4;
-  --line-soft: #e2e8ed;
-  --line-strong: #c3ced8;
+  --line: #d1d1d6;
+  --line-soft: #e5e5ea;
+  --line-strong: #d1d1d6;
 
   /* ---- accent aliases, kept so existing markup does not break ----------- */
   --accent: var(--brand-600);
@@ -77,21 +65,21 @@
   --accent-ink: var(--brand-800);
   --accent-wash: rgba(168, 223, 142, 0.28);
 
-  /* ---- ink ------------------------------------------------------------- */
-  --ink: #0f1f2b;
-  --ink-soft: #40566a;
-  --ink-muted: #647a8c;
-  --ink-faint: #90a4b3;
+  /* ---- ink: true neutrals ------------------------------------------------ */
+  --ink: #0a0a0a;
+  --ink-soft: #404040;
+  --ink-muted: #737373;
+  --ink-faint: #a3a3a3;
 
   /* ---- status ---------------------------------------------------------- */
   --good: #15803d;
-  --good-wash: #ecfdf3;
+  --good-wash: #f0fdf4;
   --warn: #b45309;
-  --warn-wash: #fffaeb;
-  --danger: #b42318;
-  --danger-wash: #fef3f2;
+  --warn-wash: #fffbeb;
+  --danger: #dc2626;
+  --danger-wash: #fef2f2;
   --info: #0369a1;
-  --info-wash: #eff8ff;
+  --info-wash: #f0f9ff;
 
   --background: var(--page);
   --foreground: var(--ink);
@@ -104,7 +92,7 @@
      toward the page's blue-grey rather than pure black so it sits in the
      palette instead of dirtying it. */
   --elev-flat: 0 1px 2px rgba(15, 31, 43, 0.05);
-  --elev-card: 0 1px 2px rgba(15, 31, 43, 0.06), 0 1px 3px rgba(15, 31, 43, 0.05);
+  --elev-card: 0 1px 2px rgba(0, 0, 0, 0.04);
   --elev-raised: 0 1px 2px rgba(15, 31, 43, 0.07), 0 4px 12px -2px rgba(15, 31, 43, 0.09);
   --elev-float: 0 2px 4px rgba(15, 31, 43, 0.06), 0 12px 28px -6px rgba(15, 31, 43, 0.16);
   --elev-dialog: 0 8px 16px rgba(15, 31, 43, 0.1), 0 24px 56px -12px rgba(15, 31, 43, 0.26);
@@ -169,7 +157,7 @@
      webfonts and then rendered in Segoe UI. Mapping them here is four lines
      and changes the character of the whole product more than any component
      work does. */
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
 
   /* A real scale, so a heading is a decision rather than whichever text-* a
@@ -196,8 +184,8 @@
      Named by role rather than size. `rounded-card` says what it is for, so
      two cards cannot end up on different radii because one author typed
      rounded-xl and the other rounded-2xl. */
-  --radius-control: 0.5rem;
-  --radius-card: 0.75rem;
+  --radius-control: 0.625rem;
+  --radius-card: 1rem;
   --radius-panel: 1rem;
   --radius-pill: 9999px;
 
@@ -218,7 +206,7 @@ html {
 body {
   background: var(--page);
   color: var(--ink);
-  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   /* Geist has real small-caps-ish figures; keeping them lining and tabular by
@@ -454,3 +442,65 @@ aside::-webkit-scrollbar-thumb {
 body[data-chat-open="1"] .mobile-tabs {
   display: none;
 }
+
+
+/* ---------------------------------------------------------------------------
+   Tables on a phone.
+
+   A table with six columns cannot be read at 390px, and scrolling it sideways hides most of it. So below the
+   tablet width every row becomes a card, the way the iPhone shows a record: the first thing in the row is its
+   title, and each other value is a line with its column name on the left and the value on the right.
+   TableShell copies the column header onto each cell as data-label to make this possible.
+--------------------------------------------------------------------------- */
+@media (max-width: 767px) {
+  .stack-table > div { overflow-x: visible; }
+  .stack-table table,
+  .stack-table tbody,
+  .stack-table tfoot,
+  .stack-table tfoot tr,
+  .stack-table tfoot td { display: block; width: 100%; }
+  /* The header row is only for screen readers now. */
+  .stack-table thead {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .stack-table tbody > tr {
+    position: relative; display: block; padding: 0.75rem 1rem; border-bottom: 1px solid var(--line-soft);
+  }
+  .stack-table tbody > tr:last-child { border-bottom: 0; }
+  .stack-table tbody > tr > td {
+    display: flex; align-items: baseline; justify-content: flex-end; gap: 0.5rem;
+    padding: 0.2rem 0; text-align: right !important; white-space: normal !important; border: 0; min-width: 0; overflow-wrap: anywhere;
+  }
+  .stack-table tbody > tr > td::before {
+    content: attr(data-label); flex: none; max-width: 42%; margin-right: auto; padding-right: 0.5rem; color: var(--ink-muted); font-size: 0.8125rem; font-weight: 400; text-align: left; overflow-wrap: normal;
+  }
+  .stack-table tbody > tr > td:not([data-label])::before { display: none; }
+  /* The card's title. */
+  .stack-table tbody > tr > td[data-primary] {
+    display: block; text-align: left !important; padding: 0 0 0.35rem; font-size: 1rem; color: var(--ink);
+  }
+  /* A checkbox that used to sit in its own column goes in the corner. */
+  .stack-table tbody > tr > td[data-pre] { position: absolute; top: 0.85rem; right: 1rem; padding: 0; width: auto; }
+  .stack-table tbody > tr > td[data-pre] ~ td[data-primary] { padding-right: 2rem; }
+  .stack-table tbody > tr > td:empty,
+  .stack-table tbody > tr > td[data-empty] { display: none; }
+  /* A cell with no column name (a "View" link, a row of buttons) sits on its own line, left-aligned. */
+  /* A lone arrow (a row that opens) goes in the top corner, like the iPhone's disclosure arrow. */
+  .stack-table tbody > tr > td:not([data-label]):not([data-primary]):has(> svg:only-child) { position: absolute; top: 0.9rem; right: 1rem; padding: 0; width: auto; }
+  .stack-table tbody > tr > td:not([data-label]):not([data-primary]):not([data-pre]):not(:has(> svg:only-child)) { justify-content: flex-start; text-align: left !important; padding-top: 0.4rem; }
+  /* Rows that span the table (an empty state, an opened detail) are not cards of cells. */
+  .stack-table tbody > tr > td[colspan] { display: block; text-align: left !important; padding: 0; }
+  .stack-table tbody > tr:has(> td[colspan]) { padding: 0; }
+}
+
+
+/* ---------------------------------------------------------------------------
+   One layout for every phone, small to large.
+
+   The root size follows the screen width between 14px (a 320px phone) and 16px (a large phone and up), and
+   everything sized in rem - which is nearly everything - follows it: nothing is cramped on a small phone or
+   oversized on a big one. Long words and numbers wrap instead of pushing the page sideways.
+--------------------------------------------------------------------------- */
+html { font-size: clamp(14px, 12.4px + 0.7vw, 16px); -webkit-text-size-adjust: 100%; }
+body { overflow-x: clip; }
+h1, h2, h3, h4, p, li, dt, dd, label, td, th, a, button { overflow-wrap: break-word; }

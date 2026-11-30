@@ -213,7 +213,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           )}
 
           {/* The chat is a workspace, not a page: it takes the whole width and height under the top bar. */}
-          <div className={pathname.startsWith("/whatsapp") ? "p-0 lg:p-3" : "mx-auto max-w-[1400px] px-4 pb-24 pt-5 sm:px-6 sm:pt-6 lg:pb-8"}>
+          <div className={(pathname === "/whatsapp" || pathname.startsWith("/whatsapp/")) ? "p-0 lg:p-3" : "mx-auto max-w-[1400px] px-4 pb-24 pt-5 sm:px-6 sm:pt-6 lg:pb-8"}>
             {/* Inside the Android app only: links the phone, rings tel: links
                 from the SIM, and asks for permissions. Renders nothing in a browser. */}
             <PhoneAppBridge />

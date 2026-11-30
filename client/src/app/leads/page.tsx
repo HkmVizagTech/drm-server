@@ -44,6 +44,7 @@ import {
   Button,
   Card,
   Checkbox,
+  DropdownMenu,
   EmptyState,
   Field,
   Input,
@@ -259,7 +260,10 @@ function Leads() {
   const [error, setError] = useState<string | null>(null);
   const [preachers, setPreachers] = useState<Preacher[]>([]);
   const [listNames, setListNames] = useState<Record<string, string>>({});
-  const [showFilters, setShowFilters] = useState(false);
+  // The less-used filters stay tucked away - unless one is already set, which must never be hidden.
+  const [showFilters, setShowFilters] = useState(() =>
+    Boolean(source || due || preacher || batch || minGiven || param("called") || param("called_by"))
+  );
 
   const [showUpload, setShowUpload] = useState(false);
   const [showPull, setShowPull] = useState(false);
@@ -509,17 +513,6 @@ function Leads() {
         subtitle={`${number(total)} ${total === 1 ? "lead" : "leads"}`}
         actions={
           <>
-            {elevated && (
-              // Both formats, from one control. An office that works in Excel
-              // opens a .csv into the text-import wizard and concludes the
-              // sample was no help.
-              <ExportButton
-                path="/api/crm/leads/sample"
-                filename="lead-upload-sample"
-                label="Sample file"
-                hint="Columns you can use"
-              />
-            )}
             <ExportButton
               path="/api/crm/leads/export"
               params={query()}
@@ -533,21 +526,25 @@ function Leads() {
             </Button>
             {elevated && (
               <>
-                <Button variant="secondary" icon="rupee" onClick={() => setShowAbandoned(true)}>
-                  Nearly gave
-                </Button>
-                <Button variant="secondary" icon="users" onClick={() => setShowPull(true)}>
-                  Add from donors
-                </Button>
-                {/* Two ways in, for two genuinely different files.
-                      Quick list   - the thirty numbers someone sent on WhatsApp.
-                                     One step: named, tagged, assigned, callable.
-                      Office sheet - the donor workbook. Parked tab by tab, previewed
-                                     against what DRM already holds, and kept for
-                                     good, because a fresher export always follows. */}
-                <Button variant="secondary" icon="upload" onClick={() => setShowUpload(true)}>
-                  Quick list
-                </Button>
+                {/* The ways to bring in many people, in one place rather than three buttons.
+                      Add from donors - people DRM already knows.
+                      Quick list      - the thirty numbers someone sent on WhatsApp: one step,
+                                        named, tagged, assigned, callable.
+                      Nearly gave     - people who started to donate and did not finish.
+                    The office's donor workbook (parked tab by tab, previewed against what DRM already
+                    holds) is "Upload sheet", beside it. The sample file for it is on that page. */}
+                <DropdownMenu
+                  trigger={({ open, toggle }) => (
+                    <Button variant="secondary" icon="users" iconRight="chevronDown" onClick={toggle} aria-expanded={open} aria-haspopup="menu">
+                      Add many
+                    </Button>
+                  )}
+                  items={[
+                    { label: "From donors", icon: "users", hint: "People DRM already knows", onSelect: () => setShowPull(true) },
+                    { label: "Quick list", icon: "upload", hint: "Numbers someone sent you", onSelect: () => setShowUpload(true) },
+                    { label: "Nearly gave", icon: "rupee", hint: "Started to donate, did not finish", onSelect: () => setShowAbandoned(true) },
+                  ]}
+                />
                 <LinkButton href="/calling/uploads" variant="primary" icon="sheet">
                   Upload sheet
                 </LinkButton>
@@ -572,40 +569,44 @@ function Leads() {
               placeholder="Name, mobile, e-mail…"
               className="flex-1"
             />
-            <Button
-              variant="secondary"
-              icon="filter"
-              className="md:hidden"
-              aria-expanded={showFilters}
-              onClick={() => setShowFilters((v) => !v)}
-            >
-              {activeCount ? `Filters (${activeCount})` : "Filters"}
-            </Button>
           </div>
         </Field>
-        <div className={showFilters ? "contents" : "hidden md:contents"}>
-          <Field label="Stage" className="w-full sm:w-auto sm:min-w-[9rem] sm:flex-1">
-            <Select value={status} onChange={(v) => setParams({ status: v })} ariaLabel="Stage">
-              <option value="">Any stage</option>
-              {config?.statuses.map((s) => (
-                <option key={s.slug} value={s.slug}>{s.label}</option>
-              ))}
-            </Select>
-          </Field>
+        <Field label="Stage" className="w-full sm:w-auto sm:min-w-[9rem] sm:flex-1">
+          <Select value={status} onChange={(v) => setParams({ status: v })} ariaLabel="Stage">
+            <option value="">Any stage</option>
+            {config?.statuses.map((s) => (
+              <option key={s.slug} value={s.slug}>{s.label}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Assigned to" className="w-full sm:w-auto sm:min-w-[9rem] sm:flex-1">
+          <Select value={assigned} onChange={(v) => setParams({ assigned_to: v })} ariaLabel="Assigned to">
+            <option value="">Anyone</option>
+            <option value="unassigned">Unassigned</option>
+            {config?.users.map((u) => (
+              <option key={u.id} value={u.id}>{u.name}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Sort by" className="w-full sm:w-auto sm:min-w-[10rem]">
+          <Select
+            value={sort}
+            onChange={(v) => setParams({ sort: v })}
+            ariaLabel="Sort by"
+            options={SORTS.map((s) => ({ value: s.value, label: s.label }))}
+          />
+        </Field>
+        <Field label=" " className="w-full sm:w-auto">
+          <Button variant="secondary" icon="filter" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+            {showFilters ? "Fewer filters" : "More filters"}
+          </Button>
+        </Field>
+        <div className={showFilters ? "contents" : "hidden"}>
           <Field label="Source" className="w-full sm:w-auto sm:min-w-[9rem] sm:flex-1">
             <Select value={source} onChange={(v) => setParams({ source: v })} ariaLabel="Source">
               <option value="">Any source</option>
               {SOURCES.map((s) => (
                 <option key={s.key} value={s.key}>{s.label}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Assigned to" className="w-full sm:w-auto sm:min-w-[9rem] sm:flex-1">
-            <Select value={assigned} onChange={(v) => setParams({ assigned_to: v })} ariaLabel="Assigned to">
-              <option value="">Anyone</option>
-              <option value="unassigned">Unassigned</option>
-              {config?.users.map((u) => (
-                <option key={u.id} value={u.id}>{u.name}</option>
               ))}
             </Select>
           </Field>
@@ -681,26 +682,6 @@ function Leads() {
               placeholder="Any amount"
               options={GIVEN_OPTIONS}
             />
-          </Field>
-          <Field label="Sort by" className="w-full md:w-auto md:flex-none">
-            {/* Four segments do not fit a phone's width, so a phone gets the
-                same choice as a dropdown. */}
-            <div className="md:hidden">
-              <Select
-                value={sort}
-                onChange={(v) => setParams({ sort: v })}
-                ariaLabel="Sort by"
-                options={SORTS.map((s) => ({ value: s.value, label: s.label }))}
-              />
-            </div>
-            <div className="hidden md:block">
-              <SegmentedControl
-                size="sm"
-                options={SORTS.map((s) => ({ value: s.value, label: s.label }))}
-                value={sort}
-                onChange={(v) => setParams({ sort: v })}
-              />
-            </div>
           </Field>
         </div>
       </Toolbar>

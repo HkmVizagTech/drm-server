@@ -1001,17 +1001,16 @@ function CallScreen({
         <div className="flex min-w-0 items-center gap-2">
           <IconButton name="arrowLeft" variant="secondary" label="Back" onClick={() => go("back")} />
           <div className="min-w-0">
-            <p className="flex flex-wrap items-center gap-2 text-2xs font-semibold uppercase tracking-[0.08em] text-brand-600">
-              {inbound ? "They called you" : "Call"}
-              {inbound && (
+            {inbound && (
+              <p className="flex flex-wrap items-center gap-2 text-xs font-semibold text-brand-700">
+                They called you
                 <Badge tone="info" icon="phone">
                   Incoming call
                 </Badge>
-              )}
-            </p>
-            <h1 className="truncate text-lg font-semibold tracking-tight text-ink sm:text-2xl">
-              {single?.name || formatPhone(single?.phone) || "Call"}
-            </h1>
+              </p>
+            )}
+            {/* The person's name is the big title on the card below; this bar just says where you are. */}
+            <h1 className="truncate text-lg font-semibold tracking-tight text-ink">Call</h1>
           </div>
         </div>
         <div className="flex flex-none items-center gap-1.5">
@@ -1299,9 +1298,9 @@ function CallScreen({
         {inRun && isDesktop && (
           <aside className="min-w-0">
             <Card padded={false} className="sticky top-20 p-4">
-              <div className="mb-2 flex items-baseline justify-between gap-2">
-                <p className="text-2xs font-semibold uppercase tracking-[0.08em] text-ink-muted">Up next</p>
-                <span className="text-xs tabular-nums text-ink-muted">{ahead} left</span>
+              <div className="mb-2 flex items-baseline justify-between gap-2 px-1">
+                <h2 className="text-[17px] font-semibold tracking-tight text-ink">Up next</h2>
+                <span className="text-[13px] tabular-nums text-ink-muted">{ahead} left</span>
               </div>
               <div className="scroll-slim max-h-[calc(100vh-12rem)] overflow-y-auto">
                 <UpNextList

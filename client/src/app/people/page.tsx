@@ -233,7 +233,7 @@ export default function PeoplePage() {
 
       {importMessage && <Alert tone="warn">{importMessage}</Alert>}
 
-      <Toolbar onClear={clearFilters} activeCount={activeFilters}>
+      <Toolbar collapseOnPhone onClear={clearFilters} activeCount={activeFilters}>
         <Field label="Search" htmlFor="people-search" className="flex-1 min-w-[16rem]">
           <SearchInput
             id="people-search"

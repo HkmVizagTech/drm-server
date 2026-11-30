@@ -89,16 +89,27 @@ export function NotificationPopups() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 top-14 z-[55] flex flex-col items-center gap-2 px-3 sm:inset-x-auto sm:right-4 sm:top-16 sm:items-end"
+      className="pointer-events-none fixed inset-x-0 top-[3.75rem] z-[55] flex flex-col items-center gap-2 px-3 sm:inset-x-auto sm:right-4 sm:top-16 sm:items-end"
     >
-      {cards.map((n) => (
+      {/* Two at a time, newest first, and a quiet count for the rest - the way the iPhone groups a pile of them.
+          Everything is still in the bell. */}
+      {cards.slice(0, 2).map((n) => (
         <PopupCard key={n.id} n={n} onClose={() => dismissPopup(n.id)} />
       ))}
+      {cards.length > 2 && (
+        <button
+          type="button"
+          onClick={() => cards.slice(2).forEach((n) => dismissPopup(n.id))}
+          className="pointer-events-auto rounded-full bg-neutral-900/85 px-3 py-1 text-[11px] font-medium text-white shadow-float backdrop-blur hover:bg-neutral-900"
+        >
+          +{cards.length - 2} more in the bell · hide
+        </button>
+      )}
       {canNotify === "default" && (
         <button
           type="button"
           onClick={() => void Notification.requestPermission().then((p) => setCanNotify(p))}
-          className="pointer-events-auto rounded-pill bg-ink px-3 py-1.5 text-xs font-medium text-white shadow-float hover:bg-ink/90"
+          className="pointer-events-auto rounded-full bg-neutral-900/85 px-3 py-1 text-[11px] font-medium text-white shadow-float backdrop-blur hover:bg-neutral-900"
         >
           Also show these when DRM is in the background
         </button>
@@ -118,23 +129,24 @@ function PopupCard({ n, onClose }: { n: DrmNotification; onClose: () => void }) 
   return (
     <div
       role="alert"
-      className={`fade-rise pointer-events-auto w-full max-w-[24rem] rounded-card border bg-surface p-3.5 shadow-float ${
-        failed ? "border-danger/40" : ng ? "border-warn/40" : "border-line-strong"
-      }`}
+      className="fade-rise pointer-events-auto w-full max-w-[21rem] rounded-[18px] border border-black/5 bg-white/95 p-2.5 shadow-float backdrop-blur-xl"
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-2.5">
+        {/* The app's icon, as on an iPhone banner. */}
         <span
-          className={`grid h-8 w-8 flex-none place-items-center rounded-control ${
-            failed ? "bg-danger/10 text-danger" : ng ? "bg-warn-wash text-warn" : "bg-amber-100 text-amber-800"
+          className={`grid h-8 w-8 flex-none place-items-center rounded-[8px] text-white ${
+            failed ? "bg-danger" : ng ? "bg-amber-500" : "bg-brand-600"
           }`}
         >
-          <Icon name={ng ? "phone" : n.kind === "seva_wall" ? "calendar" : n.kind === "patron" ? "userPlus" : "sparkle"} size={15} />
+          <Icon name={ng ? "phone" : n.kind === "seva_wall" ? "calendar" : n.kind === "patron" ? "userPlus" : "sparkle"} size={17} weight="fill" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-ink">{n.title}</p>
-          {n.body && <p className="mt-0.5 text-xs text-ink-muted">{n.body}</p>}
-          <p className="mt-0.5 text-2xs text-ink-faint">{clockTime(n.created_at)}</p>
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="truncate text-[13.5px] font-semibold leading-tight text-ink">{n.title}</p>
+            <p className="flex-none text-[11px] text-ink-muted">{clockTime(n.created_at)}</p>
+          </div>
+          {n.body && <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-ink-soft">{n.body}</p>}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {ng && n.paid_since ? (
               <Badge tone="good" dot>
                 Donated since - no call needed
@@ -152,9 +164,9 @@ function PopupCard({ n, onClose }: { n: DrmNotification; onClose: () => void }) 
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="-mr-1 -mt-1 grid h-7 w-7 flex-none place-items-center rounded-control text-ink-muted hover:bg-sunken hover:text-ink"
+          className="-mr-1 -mt-0.5 grid h-6 w-6 flex-none place-items-center rounded-full text-ink-muted hover:bg-neutral-200/70 hover:text-ink"
         >
-          <Icon name="x" size={14} />
+          <Icon name="x" size={12} weight="bold" />
         </button>
       </div>
     </div>

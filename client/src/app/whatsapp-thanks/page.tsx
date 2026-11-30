@@ -206,12 +206,13 @@ export default function WhatsAppThanksPage() {
         <div className="space-y-5">
           {/* On / off - the one control that matters on the day. */}
           <Card>
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            {/* A settings row: the words on the left, the switch always on the right - on a phone too. */}
+            <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <p className="flex items-center gap-2 text-base font-semibold text-ink">
-                  {s.enabled ? <Badge tone="good" dot>On</Badge> : <Badge tone="neutral" dot>Off</Badge>}
+                <p className="text-[17px] font-semibold leading-snug text-ink">
                   Thank donors on {s.page} on {new Date(`${s.day}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
                 </p>
+                <p className="mt-1">{s.enabled ? <Badge tone="good" dot>On</Badge> : <Badge tone="neutral" dot>Off</Badge>}</p>
                 <p className="mt-1 text-sm text-ink-muted">
                   {s.delay_minutes} minutes after they donate. Nothing after {s.stop_at}; anyone due later than {s.last_send} gets it at {s.last_send}.
                 </p>
@@ -346,8 +347,8 @@ export default function WhatsAppThanksPage() {
                         key={x.name + i}
                         type="button"
                         onClick={() => setPick(i)}
-                        className={`rounded-pill px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${
-                          shown === x ? "bg-brand-700 text-white ring-brand-700" : "bg-surface text-ink-soft ring-line-strong hover:bg-sunken"
+                        className={`rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                          shown === x ? "bg-brand-600 text-white" : "bg-neutral-200/70 text-ink-soft hover:bg-neutral-300/70"
                         }`}
                       >
                         {x.name}
@@ -358,7 +359,7 @@ export default function WhatsAppThanksPage() {
                 {shown && !shown.on ? (
                   <p className="rounded-card bg-sunken p-3 text-sm text-ink-muted">{shown.name} donors get no message - it is switched off.</p>
                 ) : (
-                  <div className="whitespace-pre-line rounded-card bg-[#e7f7e4] p-3 text-sm leading-relaxed text-ink">
+                  <div className="whitespace-pre-line rounded-[20px] rounded-bl-md bg-neutral-200/80 px-4 py-3 text-[15px] leading-relaxed text-ink">
                     {fillPreview(form.body, form.params, {
                       name: "chaitanya",
                       amount: "2000",

@@ -15,7 +15,7 @@
 import { useEffect, useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { homeFor, useAuth } from "@/lib/auth-context";
-import { Alert, Button, Field, Input } from "@/components/ui";
+import { Alert, Button, Field, Input, SegmentedControl } from "@/components/ui";
 import { BrandMark } from "@/components/brand-mark";
 import { DevoteeSignIn } from "@/components/devotee/devotee-sign-in";
 
@@ -57,27 +57,30 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-page px-4 py-10">
-      {/* Two very soft washes behind the card. The page plane is a flat pale
-          blue, and a single white card centred on it reads as an unfinished
-          page rather than as a considered one; this gives the background
-          somewhere to go without putting anything in front of the form. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-brand-200/35 blur-3xl"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -bottom-40 -right-24 h-[28rem] w-[28rem] rounded-full bg-brand-100/50 blur-3xl"
-      />
-
+    <div className="relative flex min-h-[100dvh] items-center justify-center bg-page px-5 py-10">
       <div className="relative w-full max-w-sm">
-        <div className="mb-7 text-center">
+        <div className="mb-8 text-center">
           <span className="mx-auto mb-4 block w-fit">
-            <BrandMark className="h-14 w-14 shadow-raised" rounded="rounded-panel" />
+            <BrandMark className="h-20 w-20 shadow-raised" rounded="rounded-[22px]" />
           </span>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">HKM Vizag</h1>
-          <p className="mt-1 text-sm text-ink-muted">Donor manager</p>
+          <h1 className="text-[1.75rem] font-bold tracking-tight text-ink">HKM Vizag</h1>
+          <p className="mt-1 text-[15px] text-ink-muted">Donor manager</p>
+        </div>
+
+        {/* Two ways in, as the iPhone shows a choice of two: a switch above the form. */}
+        <div className="mb-4 flex justify-center">
+          <SegmentedControl
+            options={[
+              { value: "whatsapp", label: "WhatsApp" },
+              { value: "staff", label: "E-mail" },
+            ]}
+            value={mode}
+            onChange={(v) => {
+              setError("");
+              setMode(v as typeof mode);
+            }}
+            className="w-full [&>button]:flex-1 [&>button]:justify-center"
+          />
         </div>
 
         {mode === "whatsapp" ? (
@@ -85,7 +88,7 @@ export default function LoginPage() {
         ) : (
         <form
           onSubmit={handleSubmit}
-          className="space-y-4 rounded-panel border border-line-soft bg-surface p-6 shadow-raised sm:p-7"
+          className="space-y-4 rounded-[20px] border border-line-soft bg-surface p-5 shadow-card sm:p-6"
         >
           {error && <Alert tone="danger">{error}</Alert>}
 
@@ -120,20 +123,6 @@ export default function LoginPage() {
           </Button>
         </form>
         )}
-
-        <p className="mt-5 text-center text-sm text-ink-muted">
-          or{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setError("");
-              setMode(mode === "whatsapp" ? "staff" : "whatsapp");
-            }}
-            className="font-medium text-brand-700 hover:underline"
-          >
-            {mode === "whatsapp" ? "sign in with e-mail" : "sign in with WhatsApp"}
-          </button>
-        </p>
 
         <p className="mt-6 text-center text-xs text-ink-faint">
           Hare Krishna Movement, Visakhapatnam

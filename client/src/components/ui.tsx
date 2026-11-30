@@ -95,7 +95,7 @@ export function Card({
         padded ? "p-5" : ""
       } ${
         interactive
-          ? "transition-[box-shadow,border-color,transform] duration-150 hover:-translate-y-px hover:border-brand-300 hover:shadow-raised"
+          ? "transition-[box-shadow,border-color,transform] duration-150 hover:-translate-y-px hover:border-neutral-300 hover:shadow-raised"
           : ""
       } ${className}`}
     >
@@ -113,22 +113,17 @@ export function CardHeader({
   title: string;
   subtitle?: string;
   action?: ReactNode;
+  /** Kept so existing screens compile; the heading is plain words now, as in iOS lists. */
   icon?: IconName;
 }) {
+  void icon;
   return (
     // Wraps: on a phone a wide action (a set of tabs, a button) goes under the
     // title rather than squeezing it to a word a line.
     <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-      <div className="flex min-w-0 flex-[1_1_12rem] items-start gap-2.5">
-        {icon && (
-          <span className="mt-0.5 grid h-7 w-7 flex-none place-items-center rounded-control bg-brand-50 text-brand-700">
-            <Icon name={icon} size={15} />
-          </span>
-        )}
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-ink">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-xs text-ink-muted">{subtitle}</p>}
-        </div>
+      <div className="min-w-0 flex-[1_1_12rem]">
+        <h2 className="text-[17px] font-semibold leading-snug tracking-tight text-ink">{title}</h2>
+        {subtitle && <p className="mt-0.5 text-[13px] text-ink-muted">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -160,11 +155,11 @@ export function PageHeader({
         {eyebrow && (
           // On a laptop the breadcrumb in the top bar already names the section; this line is for the phone,
           // where the breadcrumb is hidden.
-          <p className="mb-1 text-2xs font-semibold uppercase tracking-[0.08em] text-brand-600 lg:hidden">
+          <p className="mb-1 text-2xs font-semibold uppercase tracking-[0.08em] text-ink-muted lg:hidden">
             {eyebrow}
           </p>
         )}
-        <h1 className="text-[1.65rem] font-semibold leading-tight tracking-tight text-ink">{title}</h1>
+        <h1 className="text-[1.85rem] font-bold leading-tight tracking-tight text-ink sm:text-[2rem]">{title}</h1>
         {subtitle && <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -186,18 +181,47 @@ export function Toolbar({
   className = "",
   onClear,
   activeCount = 0,
+  collapseOnPhone = false,
 }: {
   children: ReactNode;
   className?: string;
   /** Shown only when something is actually filtered, so it is never noise. */
   onClear?: () => void;
   activeCount?: number;
+  /**
+   * On a phone, show only the first control (the search) and put the rest behind a "Filters" button, so the
+   * list starts on the first screen instead of after six dropdowns. A filter that is already set opens it.
+   */
+  collapseOnPhone?: boolean;
 }) {
+  const [open, setOpen] = useState(activeCount > 0);
+  const items = Children.toArray(children);
+  const collapse = collapseOnPhone && items.length > 1;
   return (
     <div
       className={`mb-4 rounded-card border border-line-soft bg-surface p-3 shadow-flat ${className}`}
     >
-      <div className="flex flex-wrap items-end gap-2.5">{children}</div>
+      <div className="flex flex-wrap items-end gap-2.5">
+        {collapse ? (
+          <>
+            <div className="flex w-full items-end gap-2 md:w-auto md:flex-[2]">
+              <div className="min-w-0 flex-1">{items[0]}</div>
+              <Button
+                variant="secondary"
+                icon="filter"
+                className="flex-none md:hidden"
+                aria-expanded={open}
+                onClick={() => setOpen((v) => !v)}
+              >
+                {activeCount ? `Filters (${activeCount})` : "Filters"}
+              </Button>
+            </div>
+            <div className={open ? "contents" : "hidden md:contents"}>{items.slice(1)}</div>
+          </>
+        ) : (
+          children
+        )}
+      </div>
       {onClear && activeCount > 0 && (
         <div className="mt-2.5 flex items-center gap-2 border-t border-line-soft pt-2.5">
           <span className="text-xs text-ink-muted">
@@ -234,7 +258,7 @@ export function Field({
     <div className={`min-w-0 ${className}`}>
       <label
         htmlFor={htmlFor}
-        className="mb-1 block text-xs font-medium text-ink-soft"
+        className="mb-1.5 block text-[13px] font-medium text-ink-muted"
       >
         {label}
         {required && <span className="ml-0.5 text-danger">*</span>}
@@ -264,10 +288,10 @@ export type ButtonVariant =
 export type ButtonSize = "xs" | "sm" | "md" | "lg";
 
 const SIZES: Record<ButtonSize, string> = {
-  xs: "h-7 gap-1 px-2 text-xs rounded-md",
-  sm: "h-8 gap-1.5 px-2.5 text-xs rounded-control",
-  md: "h-9.5 gap-1.5 px-3.5 text-sm rounded-control",
-  lg: "h-11 gap-2 px-5 text-base rounded-control",
+  xs: "h-7 gap-1 px-2.5 text-xs rounded-lg",
+  sm: "h-8 gap-1.5 px-3 text-[13px] rounded-[10px]",
+  md: "h-10 gap-1.5 px-4 text-[15px] rounded-xl",
+  lg: "h-12 gap-2 px-5 text-base rounded-xl",
 };
 
 // Every variant carries a border, even where the border matches the fill. It
@@ -275,11 +299,11 @@ const SIZES: Record<ButtonSize, string> = {
 // row of mixed buttons lines up instead of being a pixel out.
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "border border-brand-700 bg-brand-600 text-white shadow-button hover:bg-brand-700 hover:border-brand-800 active:bg-brand-800 active:shadow-none",
+    "border border-brand-600 bg-brand-600 text-white shadow-flat hover:bg-brand-700 hover:border-brand-700 active:bg-brand-800 active:shadow-none",
   secondary:
-    "border border-line-strong bg-surface text-ink-soft shadow-flat hover:bg-sunken hover:border-brand-400 hover:text-ink active:bg-brand-50 active:shadow-none",
+    "border border-transparent bg-neutral-200/60 text-ink shadow-none hover:bg-neutral-200 active:bg-neutral-300/70",
   ghost:
-    "border border-transparent bg-transparent text-ink-muted hover:bg-brand-50 hover:text-brand-800 active:bg-brand-100",
+    "border border-transparent bg-transparent text-ink-muted hover:bg-sunken hover:text-ink active:bg-neutral-200/70",
   danger:
     "border border-red-700 bg-danger text-white shadow-button hover:bg-red-700 active:bg-red-800 active:shadow-none",
   dangerSoft:
@@ -456,57 +480,49 @@ export function StatTile({
   /** Opens the people or entries this number counts. */
   href?: string;
 }) {
+  // The number is ink. Colour appears only where it means something: good, careful, wrong.
   const accents: Record<string, string> = {
     default: "text-ink",
-    brand: "text-brand-700",
+    brand: "text-ink",
     good: "text-good",
     warn: "text-warn",
     danger: "text-danger",
-  };
-  const chips: Record<string, string> = {
-    default: "bg-sunken text-ink-muted",
-    brand: "bg-brand-100 text-brand-700",
-    good: "bg-good-wash text-good",
-    warn: "bg-warn-wash text-warn",
-    danger: "bg-danger-wash text-danger",
   };
 
   const pct = delta ? percentChange(delta.current, delta.previous) : null;
 
   const body = (
-    <Card className="min-w-0 h-full" interactive={!!href}>
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">{label}</p>
-        {icon && (
-          <span className={`grid h-7 w-7 flex-none place-items-center rounded-control ${chips[accent]}`}>
-            <Icon name={icon} size={15} />
-          </span>
-        )}
+    <Card className="group min-w-0 h-full" interactive={!!href}>
+      <div className="flex items-center gap-2 text-ink-muted">
+        {icon && <Icon name={icon} size={15} className="text-ink-faint" />}
+        <p className="truncate text-[13px] font-medium">{label}</p>
+        {href && <Icon name="arrowRight" size={14} className="ml-auto flex-none text-ink-faint opacity-0 transition-opacity group-hover:opacity-100" />}
       </div>
       {loading ? (
-        <div className="mt-2.5 h-7 w-24 rounded shimmer" />
+        <div className="mt-3 h-8 w-28 rounded shimmer" />
       ) : (
-        <p className={`mt-2 truncate text-2xl font-semibold tabular-nums ${accents[accent]}`}>
-          {value}
+        <div className="mt-2.5 flex items-baseline gap-2">
+          <p className={`min-w-0 truncate text-[1.75rem] font-semibold leading-none tracking-tight tabular-nums ${accents[accent]}`}>{value}</p>
+          {pct !== null && (
+            <span
+              className={`inline-flex flex-none items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium ${
+                pct >= 0 ? "bg-good-wash text-good" : "bg-danger-wash text-danger"
+              }`}
+            >
+              {/* arrow + sign, so direction never relies on colour alone */}
+              <Icon name={pct >= 0 ? "arrowUp" : "arrowDown"} size={11} />
+              {pct >= 0 ? "+" : ""}
+              {pct.toFixed(0)}%
+            </span>
+          )}
+        </div>
+      )}
+      {(sub || delta?.label) && (
+        <p className="mt-2 truncate text-xs text-ink-muted">
+          {delta?.label && pct !== null ? `${delta.label}${sub ? " · " : ""}` : ""}
+          {sub}
         </p>
       )}
-      <div className="mt-1.5 flex min-h-[1.25rem] items-center gap-2">
-        {pct !== null && (
-          <span
-            className={`inline-flex items-center gap-0.5 text-xs font-medium ${
-              pct >= 0 ? "text-good" : "text-danger"
-            }`}
-          >
-            {/* arrow + sign, so direction never relies on color alone */}
-            <Icon name={pct >= 0 ? "arrowUp" : "arrowDown"} size={12} />
-            {pct >= 0 ? "+" : ""}
-            {pct.toFixed(0)}%
-            {delta?.label && <span className="ml-1 font-normal text-ink-faint">{delta.label}</span>}
-          </span>
-        )}
-        {sub && <span className="truncate text-xs text-ink-muted">{sub}</span>}
-        {href && <Icon name="arrowRight" size={13} className="ml-auto flex-none text-ink-faint" />}
-      </div>
     </Card>
   );
   // A number on a dashboard is a question somebody will ask next - "which
@@ -555,7 +571,7 @@ export function Badge({
   };
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${BADGE_TONES[tone]}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_TONES[tone]}`}
     >
       {dot && <span className={`h-1.5 w-1.5 flex-none rounded-full ${dots[tone]}`} aria-hidden />}
       {icon && <Icon name={icon} size={12} />}
@@ -637,13 +653,57 @@ export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md"
 export function TableShell({
   children,
   className = "",
+  stack = true,
 }: {
   children: ReactNode;
   className?: string;
+  /** On a phone, show each row as a card (label on the left, value on the right) instead of scrolling sideways. */
+  stack?: boolean;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+
+  // A table is a grid for a wide screen. On a phone each row becomes a card, so every cell needs to say what it
+  // is: its column header is copied onto it as data-label, and the first cell with something in it is marked as
+  // the card's title (a checkbox cell before it is tucked into the corner). CSS does the rest (globals.css).
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !stack) return;
+    const label = () => {
+      el.querySelectorAll("table").forEach((table) => {
+        const heads = Array.from(table.querySelectorAll("thead th")).map((h) => (h.textContent ?? "").replace(/\s+/g, " ").trim());
+        table.querySelectorAll("tbody > tr").forEach((tr) => {
+          const cells = Array.from(tr.children) as HTMLElement[];
+          if (cells.length < 2 || cells.some((c) => c.hasAttribute("colspan"))) return;
+          const isCheck = (c: HTMLElement) => !!c.querySelector('input[type="checkbox"]') && (c.textContent ?? "").trim() === "";
+          const primary = cells.findIndex((c) => !isCheck(c) && ((c.textContent ?? "").trim() !== "" || !!c.querySelector("img,svg")));
+          cells.forEach((c, i) => {
+            if (i === primary) {
+              c.setAttribute("data-primary", "");
+              return;
+            }
+            if (i < primary && isCheck(c)) {
+              c.setAttribute("data-pre", "");
+              return;
+            }
+            if (heads[i]) c.setAttribute("data-label", heads[i]);
+            const txt = (c.textContent ?? "").trim();
+            const bare = c.children.length === 0 && (txt === "" || txt === "\u2014" || txt === "-");
+            if (bare) c.setAttribute("data-empty", "");
+            else c.removeAttribute("data-empty");
+          });
+        });
+      });
+    };
+    label();
+    const mo = new MutationObserver(label);
+    mo.observe(el, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, [stack]);
+
   return (
     <div
-      className={`overflow-hidden rounded-card border border-line-soft bg-surface shadow-card ${className}`}
+      ref={root}
+      className={`${stack ? "stack-table " : ""}overflow-hidden rounded-card border border-line-soft bg-surface shadow-card ${className}`}
     >
       <div className="overflow-x-auto">
         <table className="w-full text-sm">{children}</table>
@@ -679,7 +739,7 @@ export function Tbody({
   return (
     <tbody
       className={`divide-y divide-line-soft ${
-        hoverable ? "[&>tr]:transition-colors [&>tr:hover]:bg-brand-50/60" : ""
+        hoverable ? "[&>tr]:transition-colors [&>tr:hover]:bg-sunken" : ""
       }`}
     >
       {children}
@@ -708,15 +768,15 @@ export function Th({
   className?: string;
   sort?: { active: boolean; direction?: "asc" | "desc"; onSort: () => void };
 }) {
-  const base = `px-4 py-2.5 text-2xs font-semibold uppercase tracking-[0.06em] text-ink-muted ${ALIGN[align]} ${className}`;
+  const base = `px-4 py-2.5 text-xs font-medium text-ink-muted ${ALIGN[align]} ${className}`;
   if (!sort) return <th className={base}>{children}</th>;
   return (
     <th className={base} aria-sort={sort.active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}>
       <button
         type="button"
         onClick={sort.onSort}
-        className={`inline-flex items-center gap-1 rounded transition-colors hover:text-brand-700 ${
-          sort.active ? "text-brand-700" : ""
+        className={`inline-flex items-center gap-1 rounded transition-colors hover:text-ink ${
+          sort.active ? "text-ink" : ""
         } ${FOCUS}`}
       >
         {children}
@@ -764,7 +824,7 @@ export function EmptyState({
       {/* An empty table with nothing but two lines of grey text reads as a
           page that failed to load. A mark gives it a centre and says "this is
           a state, not a breakage". */}
-      <span className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-brand-50 text-brand-500 ring-1 ring-inset ring-brand-100">
+      <span className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-sunken text-ink-muted ring-1 ring-inset ring-line-soft">
         <Icon name={icon} size={20} />
       </span>
       <p className="text-sm font-semibold text-ink">{title}</p>
@@ -876,7 +936,7 @@ export function Pagination({
               className={`${pageButton} ${FOCUS} ${
                 p === page
                   ? "border-brand-700 bg-brand-600 font-semibold text-white shadow-button"
-                  : "border-line-strong bg-surface text-ink-soft hover:border-brand-400 hover:bg-brand-50"
+                  : "border-line-strong bg-surface text-ink-soft hover:border-neutral-400 hover:bg-sunken"
               }`}
             >
               {p}
@@ -899,10 +959,10 @@ export function Pagination({
 /* ------------------------------------------------------------------ inputs */
 
 export const inputClass =
-  "w-full h-9.5 px-3 text-sm border border-line-strong rounded-control bg-surface text-ink shadow-flat placeholder:text-ink-faint transition-[border-color,box-shadow] hover:border-brand-400 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-accent/25 disabled:bg-sunken disabled:text-ink-faint";
+  "w-full h-11 px-3.5 text-[15px] border border-transparent rounded-xl bg-neutral-100 text-ink placeholder:text-ink-faint transition-[border-color,box-shadow,background-color] hover:bg-neutral-200/60 focus:outline-none focus:bg-surface focus:border-brand-600 focus:ring-4 focus:ring-accent/15 disabled:bg-sunken disabled:text-ink-faint";
 
 export const textareaClass =
-  "w-full px-3 py-2 text-sm border border-line-strong rounded-control bg-surface text-ink shadow-flat placeholder:text-ink-faint transition-[border-color,box-shadow] hover:border-brand-400 focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-accent/25";
+  "w-full px-3.5 py-2.5 text-[15px] border border-transparent rounded-xl bg-neutral-100 text-ink placeholder:text-ink-faint transition-[border-color,box-shadow,background-color] hover:bg-neutral-200/60 focus:outline-none focus:bg-surface focus:border-brand-600 focus:ring-4 focus:ring-accent/15";
 
 export function Input({
   className = "",
@@ -1073,7 +1133,7 @@ export function Tabs({
     return (
       <div
         role="tablist"
-        className={`inline-flex flex-wrap gap-1 rounded-control bg-sunken p-1 ring-1 ring-inset ring-line-soft ${className}`}
+        className={`inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] bg-neutral-200/70 p-0.5 ${className}`}
       >
         {items.map((t) => {
           const on = t.key === value;
@@ -1083,9 +1143,9 @@ export function Tabs({
               role="tab"
               aria-selected={on}
               onClick={() => onChange(t.key)}
-              className={`inline-flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-medium transition-all ${FOCUS} ${
+              className={`inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 py-1.5 text-[13px] font-medium transition-all ${FOCUS} ${
                 on
-                  ? "bg-surface text-brand-800 shadow-flat"
+                  ? "bg-surface text-ink shadow-flat"
                   : "text-ink-muted hover:bg-surface/60 hover:text-ink-soft"
               }`}
             >
@@ -1168,7 +1228,7 @@ export function SegmentedControl<T extends string>({
   const pad = size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm";
   return (
     <div
-      className={`inline-flex rounded-control bg-sunken p-0.5 ring-1 ring-inset ring-line-soft ${className}`}
+      className={`inline-flex max-w-full overflow-x-auto rounded-[10px] bg-neutral-200/70 p-0.5 ${className}`}
     >
       {options.map((o) => {
         const on = o.value === value;
@@ -1178,11 +1238,11 @@ export function SegmentedControl<T extends string>({
             type="button"
             aria-pressed={on}
             onClick={() => onChange(o.value)}
-            className={`inline-flex items-center gap-1.5 rounded-[7px] font-medium transition-all ${pad} ${FOCUS} ${
+            className={`inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-[8px] font-medium transition-all ${pad} ${FOCUS} ${
               on
                 ? solid
                   ? "bg-brand-600 text-white shadow-button"
-                  : "bg-surface text-brand-800 shadow-flat"
+                  : "bg-surface text-ink shadow-flat"
                 : "text-ink-muted hover:text-ink-soft"
             }`}
           >
@@ -1466,9 +1526,9 @@ export function Select({
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={onKeyDown}
-        className={`flex h-9.5 w-full items-center justify-between gap-2 rounded-control border bg-surface px-3 text-left text-sm shadow-flat transition-[border-color,box-shadow]
-          ${disabled ? "cursor-not-allowed bg-sunken opacity-60" : "cursor-pointer hover:border-brand-400"}
-          ${open ? "border-brand-600 ring-2 ring-accent/25" : "border-line-strong"}`}
+        className={`flex h-11 w-full items-center justify-between gap-2 rounded-xl border px-3.5 text-left text-[15px] transition-[border-color,box-shadow,background-color]
+          ${disabled ? "cursor-not-allowed bg-sunken opacity-60" : "cursor-pointer hover:bg-neutral-200/60"}
+          ${open ? "border-brand-600 bg-surface ring-4 ring-accent/15" : "border-transparent bg-neutral-100"}`}
       >
         <span className={`truncate ${selected ? "text-ink" : "text-ink-faint"}`}>
           {selected?.label ?? placeholder}
@@ -1501,7 +1561,7 @@ export function Select({
               {heading && (
                 <li
                   role="presentation"
-                  className="px-3 pt-2 pb-1 text-2xs font-semibold uppercase tracking-wider text-ink-faint"
+                  className="px-3 pt-2 pb-1 text-xs font-medium text-ink-faint"
                 >
                   {heading}
                 </li>
@@ -1514,8 +1574,8 @@ export function Select({
                 onClick={() => commit(i)}
                 className={`mx-1 flex items-start justify-between gap-3 rounded-md px-2 py-2 text-sm
                   ${o.disabled ? "cursor-not-allowed text-ink-faint/60" : "cursor-pointer"}
-                  ${!o.disabled && i === active ? "bg-brand-50" : ""}
-                  ${isSelected ? "font-medium text-brand-800" : o.disabled ? "" : "text-ink-soft"}`}
+                  ${!o.disabled && i === active ? "bg-sunken" : ""}
+                  ${isSelected ? "font-medium text-ink" : o.disabled ? "" : "text-ink-soft"}`}
               >
                 <span className="min-w-0">
                   <span className="block truncate">{o.label}</span>
@@ -1601,7 +1661,7 @@ export function DropdownMenu({
               className={`flex w-full items-start gap-2.5 px-3 py-2 text-left text-sm transition-colors disabled:opacity-40 ${
                 item.tone === "danger"
                   ? "text-danger hover:bg-danger-wash"
-                  : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
+                  : "text-ink-soft hover:bg-sunken hover:text-ink"
               }`}
             >
               {item.icon && <Icon name={item.icon} size={15} className="mt-0.5" />}
@@ -1700,36 +1760,38 @@ export function Modal({
   }, [onClose]);
 
   return (
-    <div className="backdrop-in fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/45 p-4 backdrop-blur-[2px]">
+    // The sheet is a column: a header that stays, a body that scrolls, buttons that stay. Nothing sticks over the
+    // form, so a field that takes focus - or a line the keyboard covers - can never end up hidden under a bar.
+    <div className="backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelId}
         tabIndex={-1}
-        className={`dialog-in mt-12 mb-12 w-full ${
+        className={`dialog-in flex w-full flex-col ${
           wide ? "max-w-3xl" : "max-w-2xl"
-        } overflow-hidden rounded-panel bg-surface shadow-dialog outline-none`}
+        } max-h-[92dvh] overflow-hidden rounded-t-[1.5rem] bg-surface shadow-dialog outline-none sm:max-h-[88vh] sm:rounded-panel`}
       >
-        <div className="flex items-center justify-between gap-4 border-b border-line-soft px-5 py-3.5">
-          <h2
-            id={labelId}
-            className={`text-sm font-semibold ${tone === "danger" ? "text-danger" : "text-ink"}`}
-          >
-            {title}
-          </h2>
-          <button
-            data-dialog-close
-            onClick={onClose}
-            aria-label="Close"
-            className={`grid h-7 w-7 place-items-center rounded-md text-ink-muted transition-colors hover:bg-sunken hover:text-ink ${FOCUS}`}
-          >
-            <Icon name="x" size={15} />
-          </button>
+        <div className="flex-none">
+          <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-neutral-300 sm:hidden" aria-hidden />
+          <div className="flex items-center justify-between gap-4 px-5 pb-2.5 pt-3 sm:border-b sm:border-line-soft sm:py-3.5">
+            <h2 id={labelId} className={`min-w-0 text-[17px] font-semibold leading-snug ${tone === "danger" ? "text-danger" : "text-ink"}`}>
+              {title}
+            </h2>
+            <button
+              data-dialog-close
+              onClick={onClose}
+              aria-label="Close"
+              className={`grid h-8 w-8 flex-none place-items-center rounded-full bg-neutral-200/70 text-ink-muted transition-colors hover:bg-neutral-300/70 hover:text-ink ${FOCUS}`}
+            >
+              <Icon name="x" size={15} weight="bold" />
+            </button>
+          </div>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-2 sm:pt-5">{children}</div>
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-soft bg-sunken px-5 py-3">
+          <div className="flex flex-none flex-col-reverse gap-2 border-t border-line-soft bg-surface px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end max-sm:[&>*]:h-12 max-sm:[&>*]:w-full">
             {footer}
           </div>
         )}
@@ -1767,13 +1829,13 @@ export function Toggle({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      className={`inline-flex h-5.5 w-10 flex-none items-center rounded-full p-0.5 transition-colors disabled:opacity-50 ${FOCUS} ${
-        on ? "bg-brand-600" : "bg-line"
+      className={`inline-flex h-[31px] w-[51px] flex-none items-center rounded-full p-[2px] transition-colors disabled:opacity-50 ${FOCUS} ${
+        on ? "bg-brand-600" : "bg-neutral-300"
       }`}
     >
       <span
-        className={`inline-block h-4.5 w-4.5 rounded-full bg-white shadow-flat transition-transform ${
-          on ? "translate-x-4.5" : "translate-x-0"
+        className={`inline-block h-[27px] w-[27px] rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.25)] transition-transform duration-200 ${
+          on ? "translate-x-[20px]" : "translate-x-0"
         }`}
       />
     </button>
@@ -1824,8 +1886,8 @@ export function AlertPicker({
               }
               className={`inline-flex items-center gap-1 rounded-control border px-2.5 py-1.5 text-xs transition-colors ${FOCUS} ${
                 on
-                  ? "border-brand-600 bg-brand-50 font-medium text-brand-800"
-                  : "border-line-strong bg-surface text-ink-muted hover:border-brand-400 hover:bg-sunken"
+                  ? "border-ink bg-sunken font-medium text-ink"
+                  : "border-line-strong bg-surface text-ink-muted hover:border-neutral-400 hover:bg-sunken"
               }`}
             >
               {on && <Icon name="check" size={11} />}

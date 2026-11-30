@@ -52,7 +52,7 @@ function Chrome({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-page text-ink">
-      <header className="sticky top-0 z-30 border-b border-line-soft bg-surface/95 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-line-soft bg-white/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <Link href="/devotee/home" className="flex min-w-0 items-center gap-3">
             <BrandMark />
@@ -88,9 +88,10 @@ function Chrome({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={logout}
-            className="inline-flex items-center gap-1.5 rounded-control px-3 py-2 text-sm font-medium text-ink-soft ring-1 ring-inset ring-line-soft transition-colors hover:bg-sunken"
+            aria-label="Sign out"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-neutral-200/70 px-2.5 text-sm font-medium text-ink-soft transition-colors hover:bg-neutral-300/70 sm:px-3.5"
           >
-            <Icon name="logout" size={16} />
+            <Icon name="logout" size={17} />
             <span className="hidden sm:inline">Sign out</span>
           </button>
           </div>
@@ -101,7 +102,7 @@ function Chrome({ children }: { children: ReactNode }) {
 
       <nav
         aria-label="Devotee"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line-soft bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line-soft bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
       >
         {TABS.map((t) => {
           const on = isOn(path, t);
@@ -110,10 +111,10 @@ function Chrome({ children }: { children: ReactNode }) {
               key={t.href}
               href={t.href}
               aria-current={on ? "page" : undefined}
-              className={`flex flex-col items-center gap-0.5 py-2 text-2xs font-medium ${on ? "text-brand-700" : "text-ink-muted"}`}
+              className={`flex flex-col items-center gap-0.5 pb-1.5 pt-2 text-[10.5px] font-medium ${on ? "text-brand-600" : "text-ink-muted"}`}
             >
               <span className="relative">
-                <Icon name={t.icon} size={21} />
+                <Icon name={t.icon} size={24} weight={on ? "fill" : "regular"} />
                 {t.href === "/devotee/follow-ups" && <DueBadge n={dueCount} />}
               </span>
               {t.label}

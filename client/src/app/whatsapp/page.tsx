@@ -117,10 +117,10 @@ const listTime = (iso: string | null) => (!iso ? "" : istDateKey(iso) === istTod
 function Ticks({ m }: { m: Msg }) {
   if (m.direction !== "outbound") return null;
   if (m.status === "failed") return <span title={m.error ?? "Not delivered"} className="text-danger"><Icon name="alert" size={13} /></span>;
-  if (m.status === "queued") return <Icon name="clock" size={12} className="text-ink-faint" />;
+  if (m.status === "queued") return <Icon name="clock" size={12} className="text-white/70" />;
   const two = m.status === "delivered" || m.status === "read";
   return (
-    <span title={m.status} className={`inline-flex ${m.status === "read" ? "text-sky-500" : "text-ink-faint"}`}>
+    <span title={m.status} className={`inline-flex ${m.status === "read" ? "text-white" : "text-white/60"}`}>
       <Icon name="check" size={13} />
       {two && <Icon name="check" size={13} className="-ml-2" />}
     </span>
@@ -770,8 +770,8 @@ function ChatInner() {
         <div className="space-y-3 px-4 pb-3 pt-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-semibold text-ink">Chats</h1>
-              {totalUnread > 0 && <span className="rounded-full bg-[#25D366] px-2 py-0.5 text-2xs font-semibold text-white">{totalUnread} new</span>}
+              <h1 className="text-[1.75rem] font-bold leading-none tracking-tight text-ink">Chats</h1>
+              {totalUnread > 0 && <span className="rounded-full bg-brand-600 px-2 py-0.5 text-2xs font-semibold text-white">{totalUnread} new</span>}
             </div>
             <div className="flex items-center gap-3">
               <span className={`inline-flex items-center gap-1.5 text-2xs ${live ? "text-good" : "text-warn"}`} title={live ? "Messages arrive instantly" : "Reconnecting… checking every few seconds"}>
@@ -782,9 +782,9 @@ function ChatInner() {
             </div>
           </div>
           {!newOpen && <SearchInput value={q} onChange={setQ} placeholder="Search your chats" />}
-          {!newOpen && <div className="grid grid-cols-4 gap-1 rounded-lg bg-sunken p-1 text-xs">
+          {!newOpen && <div className="grid grid-cols-4 gap-0.5 rounded-[10px] bg-neutral-200/70 p-0.5 text-xs">
             {(["all", "unread", "mine", "unassigned"] as const).map((f) => (
-              <button key={f} onClick={() => setFilter(f)} className={`rounded-md px-2 py-1.5 font-medium capitalize transition-colors ${filter === f ? "bg-surface text-brand-800 shadow-sm" : "text-ink-muted hover:text-ink"}`}>
+              <button key={f} onClick={() => setFilter(f)} className={`rounded-[8px] px-2 py-1.5 font-medium capitalize transition-all ${filter === f ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"}`}>
                 {f}
               </button>
             ))}
@@ -809,11 +809,11 @@ function ChatInner() {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-2">
                       <span className={`truncate text-sm ${unread ? "font-semibold text-ink" : "font-medium text-ink"}`}>{c.name || shownPhone(c.phone)}</span>
-                      <span className={`flex-none text-2xs ${unread ? "font-semibold text-[#1da851]" : "text-ink-faint"}`}>{listTime(c.last_message_at)}</span>
+                      <span className={`flex-none text-2xs ${unread ? "font-semibold text-brand-700" : "text-ink-faint"}`}>{listTime(c.last_message_at)}</span>
                     </span>
                     <span className="mt-0.5 flex items-center justify-between gap-2">
                       <span className={`truncate text-[13px] ${unread ? "text-ink" : "text-ink-muted"}`}>{c.last_message_dir === "outbound" ? "You: " : ""}{c.last_message_text || "No messages yet"}</span>
-                      {unread && <span className="grid h-5 min-w-5 flex-none place-items-center rounded-full bg-[#25D366] px-1.5 text-2xs font-semibold text-white">{c.unread_count > 99 ? "99+" : c.unread_count}</span>}
+                      {unread && <span className="grid h-5 min-w-5 flex-none place-items-center rounded-full bg-brand-600 px-1.5 text-2xs font-semibold text-white">{c.unread_count > 99 ? "99+" : c.unread_count}</span>}
                     </span>
                     {(c.opted_out || c.assigned_name) && (
                       <span className="mt-1 flex flex-wrap gap-1.5 text-2xs">
@@ -838,9 +838,9 @@ function ChatInner() {
         onDrop={(e) => { e.preventDefault(); setDragging(false); if (canType) pickFile(e.dataTransfer.files?.[0]); }}
       >
         {!current ? (
-          <div className="grid flex-1 place-items-center bg-[#f7f5f0] p-6">
+          <div className="grid flex-1 place-items-center bg-sunken p-6">
             <div className="max-w-sm text-center">
-              <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[#25D366]/15 text-[#1da851]"><Icon name="message" size={28} /></span>
+              <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-brand-100 text-brand-700"><Icon name="message" size={28} weight="fill" /></span>
               <p className="mt-4 text-base font-semibold text-ink">HKM Vizag · WhatsApp</p>
               <p className="mt-1 text-sm text-ink-muted">Pick a chat on the left, or start a new one. Pictures, files and replies all happen here.</p>
               {status && !status.configured && <Alert tone="warn" className="mt-4 text-left">WhatsApp is not connected on this server yet, so nothing can be sent.</Alert>}
@@ -900,7 +900,7 @@ function ChatInner() {
                 // Scrolled up to the top: bring in the earlier messages by themselves, as WhatsApp does.
                 if (el.scrollTop < 160 && more && !loadingThread) void loadEarlier();
               }}
-              className="relative flex-1 overflow-y-auto bg-[#f2eee6] px-3 py-4 sm:px-6"
+              className="relative flex-1 overflow-y-auto bg-surface px-3 py-4 sm:px-6"
             >
               {more && <div className="pb-3 text-center"><Button size="xs" variant="secondary" onClick={() => void loadEarlier()}>Load earlier messages</Button></div>}
               {loadingThread && <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className={`h-12 ${i % 2 ? "ml-auto w-1/2" : "w-2/3"}`} />)}</div>}
@@ -913,14 +913,14 @@ function ChatInner() {
                 const hasFile = m.has_media || ["image", "video", "audio", "document", "sticker"].includes(m.msg_type);
                 return (
                   <div key={m.id}>
-                    {sep && <div className="sticky top-0 z-10 my-3 text-center"><span className="rounded-full bg-white/90 px-3 py-1 text-2xs font-medium text-ink-muted shadow-sm">{dayLabel(m.created_at)}</span></div>}
-                    <div className={`flex ${out ? "justify-end" : "justify-start"} ${groupStart ? "mt-2" : "mt-0.5"}`}>
-                      <div className={`relative max-w-[85%] rounded-2xl px-3 py-2 text-[14.5px] leading-snug shadow-sm sm:max-w-[70%] ${out ? `${groupStart ? "rounded-tr-md" : ""} ${m.status === "failed" ? "bg-red-50 ring-1 ring-red-200" : "bg-[#d9fdd3]"}` : `${groupStart ? "rounded-tl-md" : ""} bg-white`}`}>
-                        {out && groupStart && m.sent_by_name && <p className="mb-0.5 text-2xs font-semibold text-brand-700">{m.sent_by_name}</p>}
-                        {m.template_name && <p className="mb-0.5 text-2xs font-medium uppercase tracking-wide text-ink-faint">Template · {m.template_name}</p>}
+                    {sep && <div className="sticky top-0 z-10 my-3 text-center"><span className="rounded-full bg-neutral-100/95 px-3 py-1 text-xs font-medium text-ink-muted">{dayLabel(m.created_at)}</span></div>}
+                    <div className={`flex ${out ? "justify-end" : "justify-start"} ${groupStart ? "mt-4" : "mt-1.5"}`}>
+                      <div className={`relative max-w-[82%] rounded-[20px] px-3.5 py-2 text-[15.5px] leading-snug sm:max-w-[68%] ${out ? `rounded-br-md ${m.status === "failed" ? "bg-red-50 text-ink ring-1 ring-red-200" : "bg-brand-600 text-white"}` : "rounded-bl-md bg-neutral-200/80 text-ink"}`}>
+                        {out && groupStart && m.sent_by_name && <p className={`mb-0.5 text-2xs font-semibold ${m.status === "failed" ? "text-brand-700" : "text-white/75"}`}>{m.sent_by_name}</p>}
+                        {m.template_name && <p className={`mb-0.5 text-2xs font-medium uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>Template · {m.template_name}</p>}
                         {hasFile && <div className={m.body ? "mb-1.5" : ""}><Attachment m={m} onOpen={setLightbox} /></div>}
-                        {m.body && <p className="whitespace-pre-wrap break-words text-ink">{m.body}</p>}
-                        <p className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-ink-faint">
+                        {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
+                        <p className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>
                           {clockTime(m.created_at)} <Ticks m={m} />
                         </p>
                         {m.status === "failed" && (
@@ -1002,11 +1002,11 @@ function ChatInner() {
                       }}
                       placeholder={file ? "Add a caption" : "Type a message"}
                       title="Enter to send · Shift+Enter for a new line · paste or drop a picture to attach it"
-                      className="max-h-56 min-h-10 flex-1 resize-none !rounded-2xl !px-4 !py-2.5"
+                      className="max-h-56 min-h-10 flex-1 resize-none !rounded-[22px] !px-4 !py-2.5"
                     />
                     <button type="button" aria-label="Send" disabled={sending || (!file && !draft.trim())} onClick={() => void (file ? sendFile() : sendText(draft))}
-                      className="grid h-10 w-10 flex-none place-items-center rounded-full bg-[#25D366] text-white shadow transition hover:bg-[#1da851] disabled:opacity-40">
-                      {sending ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <SendIcon />}
+                      className="grid h-10 w-10 flex-none place-items-center rounded-full bg-brand-600 text-white transition hover:bg-brand-700 disabled:bg-neutral-300 disabled:opacity-100">
+                      {sending ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <Icon name="arrowUp" size={20} weight="bold" />}
                     </button>
                   </div>
                 </div>

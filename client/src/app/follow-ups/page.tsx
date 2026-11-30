@@ -24,10 +24,11 @@ import { currency, dueLabel, istDayPlus, istInputToISO, istInstant, number, shor
 import {
   Alert,
   AlertPicker,
+  Avatar,
   Badge,
   Button,
   Card,
-  CardHeader,
+  DropdownMenu,
   EmptyState,
   Field,
   Icon,
@@ -364,99 +365,80 @@ export default function FollowUpsPage() {
         {BUCKETS.map((b) => {
           const rows = data[b.key] ?? [];
           return (
-            <Card key={b.key} padded={false}>
-              <div className="px-5 pt-5">
-                <CardHeader
-                  title={`${b.title}${rows.length ? ` · ${number(rows.length)}` : ""}`}
-                  subtitle={b.caption}
-                />
+            <section key={b.key}>
+              {/* A section title above its list, like the iPhone's grouped lists: the heading is not inside the card. */}
+              <div className="mb-2 flex items-baseline gap-2 px-1">
+                <h2 className="text-xl font-bold tracking-tight text-ink">{b.title}</h2>
+                {rows.length > 0 && <span className="text-sm font-medium tabular-nums text-ink-muted">{number(rows.length)}</span>}
+                <span className="ml-auto text-xs text-ink-muted">{b.caption}</span>
               </div>
-
-              {loading ? (
-                <div className="space-y-2 px-5 pb-5">
-                  {[0, 1, 2].map((i) => (
-                    <Skeleton key={i} className="h-12 w-full" />
-                  ))}
-                </div>
-              ) : !rows.length ? (
-                <div className="px-5 pb-5">
-                  <p className="text-sm text-ink-muted">Nothing here.</p>
-                </div>
-              ) : (
-                <ul className="divide-y divide-line-soft border-t border-line-soft">
-                  {rows.map((l) => (
-                    <li
-                      key={l.id}
-                      className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 transition-colors hover:bg-brand-50/60"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Link href={`/leads/${l.id}`} className="truncate font-medium text-ink hover:text-brand-700">
-                            {l.name || l.phone}
-                          </Link>
-                          {l.status_label && <Badge tone="info">{l.status_label}</Badge>}
-                          {l.donation_count ? (
-                            <span className="text-xs text-ink-muted">
-                              gave {currency(Number(l.total_donated ?? 0))}
+              <Card padded={false} className="overflow-hidden">
+                {loading ? (
+                  <div className="space-y-2 p-4">
+                    {[0, 1, 2].map((i) => (
+                      <Skeleton key={i} className="h-12 w-full" />
+                    ))}
+                  </div>
+                ) : !rows.length ? (
+                  <p className="px-4 py-4 text-sm text-ink-muted">Nothing here.</p>
+                ) : (
+                  <ul className="divide-y divide-line-soft">
+                    {rows.map((l) => (
+                      <li key={l.id} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-sunken">
+                        <Avatar name={l.name || l.phone || "?"} size="lg" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <Link href={`/leads/${l.id}`} className="truncate text-[16px] font-semibold text-ink hover:text-brand-700">
+                              {l.name || l.phone}
+                            </Link>
+                            {l.status_label && <Badge tone="info">{l.status_label}</Badge>}
+                          </div>
+                          <p className="mt-0.5 text-[13px] text-ink-muted">
+                            <span className={b.tone === "danger" ? "font-medium text-warn" : ""}>
+                              {l.next_follow_up_at ? `${shortDate(l.next_follow_up_at)} · ${dueLabel(l.next_follow_up_at)}` : ""}
                             </span>
-                          ) : null}
+                            {l.donation_count ? <> · gave {currency(Number(l.total_donated ?? 0))}</> : null}
+                          </p>
+                          {(l.follow_up_note || l.remarks) && (
+                            <p className="mt-0.5 truncate text-[13px] text-ink-soft">&ldquo;{l.follow_up_note || l.remarks}&rdquo;</p>
+                          )}
                         </div>
-                        <p className="mt-0.5 text-xs text-ink-muted">
-                          <span className={b.tone === "danger" ? "font-medium text-warn" : ""}>
-                            {l.next_follow_up_at
-                              ? `${shortDate(l.next_follow_up_at)} · ${dueLabel(l.next_follow_up_at)}`
-                              : ""}
-                          </span>
-                          {l.follow_up_note && <> · “{l.follow_up_note}”</>}
-                          {!l.follow_up_note && l.remarks && <> · “{l.remarks}”</>}
-                          {l.assigned_to_name && <> · {l.assigned_to_name}</>}
-                        </p>
-                      </div>
 
-                      {/* A row of four on a phone, each a thumb tall; back to
-                          a compact strip at a desk. Call goes through the call
-                          screen, so its outcome is logged and the board
-                          updates, instead of a bare tel: link DRM never hears
-                          about. */}
-                      <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:items-center">
+                        {/* One round Call button, always in reach of a thumb, and the rest behind the dots. Call goes
+                            through the call screen, so its outcome is logged and the board updates, instead of a bare
+                            tel: link DRM never hears about. */}
                         <Link
                           href={callHref(l.id, "/follow-ups")}
-                          className={buttonClass("primary", "sm", "max-sm:h-11 max-sm:text-sm")}
+                          aria-label={`Call ${l.name || l.phone}`}
+                          className="grid h-11 w-11 flex-none place-items-center rounded-full bg-brand-600 text-white shadow-flat transition-colors hover:bg-brand-700 active:bg-brand-800"
                         >
-                          <Icon name="phone" size={14} />
-                          Call
+                          <Icon name="phone" size={20} weight="fill" />
                         </Link>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="max-sm:h-11 max-sm:px-1"
-                          onClick={() => void push(l, 1)}
-                        >
-                          Tomorrow
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="max-sm:h-11 max-sm:px-1"
-                          onClick={() => void push(l, 7)}
-                        >
-                          Next week
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="max-sm:h-11"
-                          onClick={() => void drop(l)}
-                          title="Remove follow-up"
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
+                        <DropdownMenu
+                          items={[
+                            { label: "Tomorrow", icon: "clock", hint: "Move the follow-up", onSelect: () => void push(l, 1) },
+                            { label: "Next week", icon: "calendar", hint: "Move the follow-up", onSelect: () => void push(l, 7) },
+                            { label: "Remove follow-up", icon: "trash", tone: "danger", onSelect: () => void drop(l) },
+                          ]}
+                          trigger={({ open, toggle }) => (
+                            <button
+                              type="button"
+                              onClick={toggle}
+                              aria-expanded={open}
+                              aria-haspopup="menu"
+                              aria-label="More"
+                              className="grid h-11 w-11 flex-none place-items-center rounded-full text-ink-muted transition-colors hover:bg-neutral-100"
+                            >
+                              <Icon name="more" size={22} weight="bold" />
+                            </button>
+                          )}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            </section>
           );
         })}
       </div>

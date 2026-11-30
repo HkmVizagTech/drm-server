@@ -15,30 +15,9 @@
 //   * Values are direct-labelled where they earn it, so no figure on this
 //     dashboard is reachable only by holding a mouse still.
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { currency, currencyCompact, monthLabel, number, titleCase } from "@/lib/format";
 import { EmptyState } from "@/components/ui";
-
-// THE COLOURS ARE TOKENS, NOT HEXES.
-//
-// Both charts used to carry their own `#2a78d6` blue so that a bar would not
-// be mistaken for a button. The separation is worth keeping, but it does not
-// need a second palette to get it: the brand ramp already has nine steps, so
-// the data sits on brand-600 while every button on the page is brand-600 *with
-// a border, a shadow and a hover step* - different enough in form that nobody
-// tries to click a column, and on-palette rather than beside it.
-//
-// Validated against the WHITE card surface these render on, not the pale blue
-// page behind it: brand-600 is 6.2:1 there and brand-800 (the hovered step)
-// 10.4:1, both far clear of the 3:1 a chart mark needs. This admin is
-// deliberately light-only (see globals.css), so there is no second mode to
-// re-check these against.
-//
-// Written as Tailwind utilities rather than `fill="var(--brand-600)"` because
-// a CSS variable in an SVG presentation *attribute* is not reliably honoured -
-// the utility compiles to a real CSS rule, which is.
-const MARK = "fill-brand-600";
-const MARK_ACTIVE = "fill-brand-800";
 
 /* ------------------------------------------------- monthly trend (columns) */
 
@@ -48,7 +27,7 @@ const MARK_ACTIVE = "fill-brand-800";
 // alone pushes its own axis out of the box.
 const W = 720;
 const H = 260;
-const PAD_L = 56;
+const PAD_L = 48;
 const PAD_R = 10;
 const PAD_T = 24;
 const PAD_B = 30;
@@ -72,16 +51,23 @@ function niceCeil(value: number): number {
 }
 
 /**
- * A column with a rounded cap and a square foot.
- *
- * `rx` on a <rect> rounds all four corners, which lifts the bar off its own
- * baseline and makes short months look like floating pills. Only the data end
- * gets the radius; the end sitting on the axis stays square.
+ * A smooth line through the points, as one SVG path. Never dips below the baseline: a spline can overshoot
+ * between a high month and a zero month, and a negative donation total would be a lie.
  */
-function columnPath(x: number, y: number, w: number, h: number, radius = 4): string {
-  const r = Math.max(0, Math.min(radius, w / 2, h));
-  const base = y + h;
-  return `M${x} ${base}V${y + r}a${r} ${r} 0 0 1 ${r} ${-r}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}V${base}Z`;
+function smoothPath(pts: { x: number; y: number }[], floor: number): string {
+  if (pts.length === 1) return `M${pts[0].x} ${pts[0].y}`;
+  const t = 0.18; // how round the curve is; small keeps it honest
+  let d = `M${pts[0].x} ${pts[0].y}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] ?? pts[i];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[i + 2] ?? p2;
+    const c1y = Math.min(floor, p1.y + (p2.y - p0.y) * t);
+    const c2y = Math.min(floor, p2.y - (p3.y - p1.y) * t);
+    d += ` C${p1.x + (p2.x - p0.x) * t} ${c1y} ${p2.x - (p3.x - p1.x) * t} ${c2y} ${p2.x} ${p2.y}`;
+  }
+  return d;
 }
 
 export function MonthlyTrendChart({
@@ -90,6 +76,7 @@ export function MonthlyTrendChart({
   data: { month: string; total: number; count: number }[];
 }) {
   const [active, setActive] = useState<number | null>(null);
+  const gradId = useId().replace(/:/g, "");
 
   if (!data.length) {
     return (
@@ -102,74 +89,53 @@ export function MonthlyTrendChart({
 
   const max = niceCeil(Math.max(...data.map((d) => d.total), 0));
   const slot = PLOT_W / data.length;
-  // Capped at 24px and never filling its slot: the leftover is the air that
-  // keeps twelve columns from reading as one striped block.
-  const barW = Math.min(24, slot * 0.62);
+  const base = PAD_T + PLOT_H;
 
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({
-    value: max * f,
-    y: PAD_T + PLOT_H - PLOT_H * f,
-  }));
+  // Three quiet gridlines: zero, half, top. More is clutter on a chart this size.
+  const ticks = [0, 0.5, 1].map((f) => ({ value: max * f, y: base - PLOT_H * f }));
 
-  const columnY = (total: number) =>
-    PAD_T + PLOT_H - Math.max(total > 0 ? 2 : 0, (total / max) * PLOT_H);
-
-  // Label the extreme and the endpoint, nothing else. A figure over every
-  // column is twelve numbers nobody reads; the busiest month and the month we
-  // are in are the two a fundraiser actually looks for, and the axis carries
-  // the rest. The second label is dropped when it would sit next to the first,
-  // because two values a slot apart collide instead of informing.
-  const peak = data.reduce((best, d, i) => (d.total > data[best].total ? i : best), 0);
-  const last = data.length - 1;
-  const labelled = new Set<number>([peak]);
-  if (last !== peak && last - peak >= 2 && data[last].total > 0) labelled.add(last);
+  const columnY = (total: number) => base - Math.max(0, (total / max) * PLOT_H);
+  const pts = data.map((d, i) => ({ x: PAD_L + slot * i + slot / 2, y: columnY(d.total) }));
+  const line = smoothPath(pts, base);
+  const area = `${line} L${pts[pts.length - 1].x} ${base} L${pts[0].x} ${base} Z`;
 
   const hovered = active === null ? null : data[active];
 
   return (
     <div className="relative">
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="h-auto w-full"
-        role="group"
-        aria-label="Donations per month, last 12 months"
-      >
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="group" aria-label="Donations per month, last 12 months">
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" style={{ stopColor: "var(--brand-600)", stopOpacity: 0.22 }} />
+            <stop offset="100%" style={{ stopColor: "var(--brand-600)", stopOpacity: 0 }} />
+          </linearGradient>
+        </defs>
+
         {ticks.map((t) => (
           <g key={t.y}>
-            {/* Solid hairlines one step off the surface. A dashed grid reads as
-                a threshold or a projection when it is only a ruler. */}
-            <line
-              x1={PAD_L}
-              x2={W - PAD_R}
-              y1={t.y}
-              y2={t.y}
-              className="stroke-line-soft"
-              strokeWidth={1}
-            />
-            <text
-              x={PAD_L - 10}
-              y={t.y + 3.5}
-              textAnchor="end"
-              fontSize={10}
-              className="fill-ink-muted tabular-nums"
-            >
+            <line x1={PAD_L} x2={W - PAD_R} y1={t.y} y2={t.y} className="stroke-line-soft" strokeWidth={1} strokeDasharray={t.value === 0 ? undefined : "3 4"} />
+            <text x={PAD_L - 10} y={t.y + 3.5} textAnchor="end" fontSize={10.5} className="fill-ink-faint tabular-nums">
               {currencyCompact(t.value)}
             </text>
           </g>
         ))}
 
+        <path d={area} fill={`url(#${gradId})`} pointerEvents="none" />
+        <path d={line} fill="none" className="stroke-brand-600" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
+
+        {active !== null && (
+          <g pointerEvents="none">
+            <line x1={pts[active].x} x2={pts[active].x} y1={PAD_T} y2={base} className="stroke-line" strokeWidth={1} />
+            <circle cx={pts[active].x} cy={pts[active].y} r={5} className="fill-surface stroke-brand-600" strokeWidth={2.25} />
+          </g>
+        )}
+
         {data.map((d, i) => {
-          const y = columnY(d.total);
-          const h = PAD_T + PLOT_H - y;
-          const centre = PAD_L + slot * i + slot / 2;
-          const on = active === i;
           const donations = `${number(d.count)} ${d.count === 1 ? "donation" : "donations"}`;
           return (
             <g key={d.month}>
-              {/* Full-height hit target, and the only focusable thing in the
-                  plot: a 2px column for a quiet month is impossible to hover
-                  and worse to tab onto, and the aria-label is what makes every
-                  figure reachable for somebody who never sees the tooltip. */}
+              {/* Full-height hit target, and the only focusable thing in the plot: a quiet month is impossible
+                  to hover, and the aria-label is what makes every figure reachable without the tooltip. */}
               <rect
                 x={PAD_L + slot * i}
                 y={PAD_T}
@@ -184,75 +150,25 @@ export function MonthlyTrendChart({
                 onFocus={() => setActive(i)}
                 onBlur={() => setActive(null)}
               />
-              <path
-                d={columnPath(centre - barW / 2, y, barW, h)}
-                className={`${on ? MARK_ACTIVE : MARK} transition-colors`}
-                pointerEvents="none"
-              />
-              {labelled.has(i) && (
-                <text
-                  x={centre}
-                  y={y - 7}
-                  textAnchor="middle"
-                  fontSize={11}
-                  fontWeight={600}
-                  className="fill-ink tabular-nums"
-                  pointerEvents="none"
-                >
-                  {currencyCompact(d.total)}
-                </text>
-              )}
-              <text
-                x={centre}
-                y={H - 10}
-                textAnchor="middle"
-                fontSize={10}
-                fontWeight={on ? 600 : 400}
-                className={on ? "fill-ink" : "fill-ink-muted"}
-                pointerEvents="none"
-              >
+              <text x={pts[i].x} y={H - 8} textAnchor="middle" fontSize={10.5} fontWeight={active === i ? 600 : 400} className={active === i ? "fill-ink" : "fill-ink-muted"} pointerEvents="none">
                 {monthLabel(d.month)}
               </text>
             </g>
           );
         })}
-
-        <line
-          x1={PAD_L}
-          x2={W - PAD_R}
-          y1={PAD_T + PLOT_H}
-          y2={PAD_T + PLOT_H}
-          className="stroke-line-strong"
-          strokeWidth={1}
-        />
       </svg>
 
       {hovered && active !== null && (() => {
-        // Anchored to the column's own geometry rather than to the container:
-        // the plot starts 56 units in, so a tooltip placed at a flat share of
-        // the full width drifts further left of its column the further right
-        // you hover - which is how the December readout ended up sitting over
-        // October.
-        const x = (PAD_L + slot * (active + 0.5)) / W;
-        const capY = columnY(hovered.total);
-        // Near the edges the tooltip hangs off the column instead of
-        // straddling it, and over a tall column it drops below the cap. Both
-        // are flips rather than clamps, so the readout stays attached to the
-        // column it describes and cannot spill out of the card at any width.
-        const alignX = x < 0.25 ? "0" : x > 0.75 ? "-100%" : "-50%";
-        const alignY = capY < PAD_T + PLOT_H * 0.3 ? "8px" : "calc(-100% - 8px)";
+        // Anchored to the point's own geometry so the readout stays attached to it at any width, and flipped
+        // near the edges instead of clamped so it can never spill out of the card.
+        const x = pts[active].x / W;
+        const alignX = x < 0.2 ? "0" : x > 0.8 ? "-100%" : "-50%";
+        const alignY = pts[active].y < PAD_T + PLOT_H * 0.3 ? "14px" : "calc(-100% - 12px)";
         return (
           <div
             className="pointer-events-none absolute z-10 max-w-48 whitespace-nowrap rounded-control bg-ink px-2.5 py-1.5 text-xs text-white shadow-float"
-            style={{
-              left: `${x * 100}%`,
-              top: `${(capY / H) * 100}%`,
-              transform: `translate(${alignX}, ${alignY})`,
-            }}
+            style={{ left: `${x * 100}%`, top: `${(pts[active].y / H) * 100}%`, transform: `translate(${alignX}, ${alignY})` }}
           >
-            {/* The value leads and the month follows: whoever is hovering
-                already knows which column they are on and came for the
-                number. */}
             <div className="font-semibold tabular-nums">{currency(hovered.total)}</div>
             <div className="text-white/70">
               {monthLabel(hovered.month, true)} · <span className="tabular-nums">{number(hovered.count)}</span>{" "}
@@ -312,9 +228,9 @@ export function CategoryBars({
             {/* The unfilled track is a lighter step of the same ramp rather
                 than the page's blue, so the whole bar reads as one scale
                 instead of a green thing sitting in a blue slot. */}
-            <div className="h-2 overflow-hidden rounded-pill bg-brand-100">
+            <div className="h-1.5 overflow-hidden rounded-pill bg-neutral-100">
               <div
-                className="h-full rounded-r-pill bg-brand-600 transition-colors group-hover:bg-brand-800"
+                className="h-full rounded-pill bg-brand-600 transition-colors group-hover:bg-brand-700"
                 style={{ width: `${Math.max(pct, 1.5)}%` }}
               />
             </div>

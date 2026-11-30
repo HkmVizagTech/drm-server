@@ -71,10 +71,10 @@ export const toast = Object.assign(show, {
 });
 
 const TONE: Record<ToastTone, { icon: IconName; ring: string; iconClass: string }> = {
-  good: { icon: "checkCircle", ring: "ring-good/30", iconClass: "text-good" },
-  info: { icon: "info", ring: "ring-info/25", iconClass: "text-info" },
-  warn: { icon: "alert", ring: "ring-warn/35", iconClass: "text-warn" },
-  danger: { icon: "xCircle", ring: "ring-danger/30", iconClass: "text-danger" },
+  good: { icon: "checkCircle", ring: "ring-white/10", iconClass: "text-emerald-400" },
+  info: { icon: "info", ring: "ring-white/10", iconClass: "text-sky-300" },
+  warn: { icon: "alert", ring: "ring-white/10", iconClass: "text-amber-300" },
+  danger: { icon: "xCircle", ring: "ring-red-400/30", iconClass: "text-red-400" },
 };
 
 function ToastCard({ t }: { t: ToastItem }) {
@@ -90,12 +90,12 @@ function ToastCard({ t }: { t: ToastItem }) {
       role={t.tone === "danger" ? "alert" : "status"}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
-      className={`pointer-events-auto flex w-full items-start gap-3 rounded-card bg-surface px-4 py-3 shadow-dialog ring-1 ${tone.ring} sm:w-96`}
+      className={`fade-rise pointer-events-auto flex w-full items-center gap-2.5 rounded-[16px] bg-neutral-900/90 px-3.5 py-2.5 text-white shadow-dialog ring-1 backdrop-blur-xl ${tone.ring} sm:w-80`}
     >
-      <Icon name={tone.icon} size={18} className={`mt-0.5 flex-none ${tone.iconClass}`} />
+      <Icon name={tone.icon} size={19} weight="fill" className={`flex-none ${tone.iconClass}`} />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-ink">{t.title}</p>
-        {t.body && <p className="mt-0.5 text-sm text-ink-muted">{t.body}</p>}
+        <p className="text-[13.5px] font-semibold leading-snug text-white">{t.title}</p>
+        {t.body && <p className="mt-0.5 text-[12px] leading-snug text-white/70">{t.body}</p>}
       </div>
       {t.action && (
         <button
@@ -104,7 +104,7 @@ function ToastCard({ t }: { t: ToastItem }) {
             t.action!.onClick();
             dismiss(t.id);
           }}
-          className="flex-none rounded-control px-2 py-1 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+          className="flex-none rounded-full px-2.5 py-1 text-[13px] font-semibold text-emerald-300 hover:bg-white/10"
         >
           {t.action.label}
         </button>
@@ -113,7 +113,7 @@ function ToastCard({ t }: { t: ToastItem }) {
         type="button"
         aria-label="Dismiss"
         onClick={() => dismiss(t.id)}
-        className="-mr-1 grid h-6 w-6 flex-none place-items-center rounded-md text-ink-faint hover:bg-sunken hover:text-ink-soft"
+        className="-mr-1 grid h-7 w-7 flex-none place-items-center rounded-full text-white/50 hover:bg-white/10 hover:text-white"
       >
         <Icon name="x" size={13} />
       </button>

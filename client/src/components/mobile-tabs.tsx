@@ -50,8 +50,8 @@ export function MobileTabs({ onMenu }: { onMenu: () => void }) {
           return (
             <li key={t.href}>
               <Link href={t.href} aria-current={active ? "page" : undefined} className={`relative flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${active ? "text-brand-700" : "text-ink-muted"}`}>
-                <span className={`relative grid h-7 w-12 place-items-center rounded-full transition-colors ${active ? "bg-brand-100" : ""}`}>
-                  <Icon name={t.icon} size={20} />
+                <span className={`relative grid h-7 w-12 place-items-center rounded-full transition-colors ${active ? "" : ""}`}>
+                  <Icon name={t.icon} size={24} weight={active ? "fill" : "regular"} />
                   {badge > 0 && (
                     <span className="absolute -right-0.5 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#25D366] px-1 text-[10px] font-semibold leading-none text-white">{badge > 99 ? "99+" : badge}</span>
                   )}

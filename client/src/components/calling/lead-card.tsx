@@ -81,6 +81,10 @@ function activityLine(a: RecentActivity): string {
   return "Note";
 }
 
+// The small round-cornered buttons under the big Call button: icon over label, like the iPhone's contact card.
+const TILE =
+  "flex h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl border border-line-soft bg-surface px-2 text-xs font-semibold text-brand-700 shadow-flat transition-colors hover:bg-sunken active:bg-neutral-100";
+
 export function LeadCard({
   lead,
   outcomeLabel,
@@ -124,107 +128,98 @@ export function LeadCard({
   const dirOf = (a: RecentActivity) => a.direction ?? directions?.[a.id] ?? null;
 
   return (
-    <Card padded={false} className="p-4 sm:p-5">
-      {/* ------------------------------------------------------------ dial */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div className="min-w-0 sm:order-1">
-          <div className="flex items-start gap-1.5">
-            {/* Focused (not scrolled to) when a new person comes on screen,
-                so a screen reader announces who is next. */}
-            <h2
-              id={LEAD_HEADING_ID}
-              tabIndex={-1}
-              className="min-w-0 break-words text-xl font-semibold leading-tight text-ink outline-none"
-            >
-              {lead.name || "No name"}
-            </h2>
-            <IconButton name="edit" size="sm" label="Edit" onClick={onEdit} className="-mt-1 flex-none" />
-          </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            {lead.status_label && <Badge tone={statusTone(lead.status_tone)}>{lead.status_label}</Badge>}
-            {lead.call_attempts > 0 && (
-              <Badge tone={lead.call_attempts >= 4 ? "warn" : "neutral"}>
-                {lead.call_attempts} call{lead.call_attempts === 1 ? "" : "s"}
-                {lead.calls_missed ? ` · ${lead.calls_missed} not answered` : ""}
-                {lead.calls_in ? ` · rang back ${lead.calls_in === 1 ? "once" : `${lead.calls_in}×`}` : ""}
-              </Badge>
-            )}
-            {lead.tags.includes("patron") && (
-              <Badge tone="brand" icon="sparkle">
-                Patron request
-              </Badge>
-            )}
-            {lead.nearly_gave && (
-              <Badge tone="warn" icon="sparkle">
-                Nearly gave
-              </Badge>
-            )}
-            {lead.converted_at && (
-              <Badge tone="good" dot>
-                Donated {lead.converted_amount ? currency(Number(lead.converted_amount)) : ""}
-              </Badge>
-            )}
-          </div>
-          <p className="mt-1.5 text-sm text-ink-muted">
-            {[lead.city, lead.assigned_to_name ? `Caller: ${lead.assigned_to_name}` : "No caller", lead.email]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
+    <div className="space-y-4">
+      {/* ------------------------------------------------------------ who */}
+      <div className="flex flex-col items-center px-1 pt-1 text-center">
+        <span
+          aria-hidden
+          className="grid h-20 w-20 place-items-center rounded-full bg-gradient-to-br from-brand-400 to-brand-700 text-3xl font-semibold text-white shadow-raised"
+        >
+          {(lead.name?.trim()?.[0] ?? "?").toUpperCase()}
+          {lead.name?.trim().split(/\s+/)[1]?.[0]?.toUpperCase() ?? ""}
+        </span>
+        <div className="mt-3 flex max-w-full items-start justify-center gap-1">
+          {/* Focused (not scrolled to) when a new person comes on screen,
+              so a screen reader announces who is next. */}
+          <h2
+            id={LEAD_HEADING_ID}
+            tabIndex={-1}
+            className="min-w-0 break-words text-[1.75rem] font-bold leading-tight tracking-tight text-ink outline-none"
+          >
+            {lead.name || "No name"}
+          </h2>
+          <IconButton name="edit" size="sm" label="Edit" onClick={onEdit} className="flex-none" />
         </div>
+        <p className="mt-1 text-[15px] tabular-nums text-ink-muted">{formatPhone(lead.phone)}</p>
+        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+          {lead.status_label && <Badge tone={statusTone(lead.status_tone)}>{lead.status_label}</Badge>}
+          {lead.call_attempts > 0 && (
+            <Badge tone={lead.call_attempts >= 4 ? "warn" : "neutral"}>
+              {lead.call_attempts} call{lead.call_attempts === 1 ? "" : "s"}
+              {lead.calls_missed ? ` · ${lead.calls_missed} not answered` : ""}
+              {lead.calls_in ? ` · rang back ${lead.calls_in === 1 ? "once" : `${lead.calls_in}×`}` : ""}
+            </Badge>
+          )}
+          {lead.tags.includes("patron") && (
+            <Badge tone="brand" icon="sparkle">
+              Patron request
+            </Badge>
+          )}
+          {lead.nearly_gave && (
+            <Badge tone="warn" icon="sparkle">
+              Nearly gave
+            </Badge>
+          )}
+          {lead.converted_at && (
+            <Badge tone="good" dot>
+              Donated {lead.converted_amount ? currency(Number(lead.converted_amount)) : ""}
+            </Badge>
+          )}
+        </div>
+        <p className="mt-2 text-sm text-ink-muted">
+          {[lead.city, lead.assigned_to_name ? `Caller: ${lead.assigned_to_name}` : "No caller", lead.email]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      </div>
 
-        {/* The number, full width on a phone: the one control on the screen
-            that must never be missed or mis-tapped. Placed first in the DOM
-            order on a phone (order-first) so it sits above the name - the
-            caller already knows who is next, they need the button. */}
-        <div className="order-first flex flex-col gap-1.5 sm:order-2 sm:w-auto sm:min-w-56">
-          <div className="flex gap-1.5">
-            <LinkButton
-              href={telHref(lead.phone)}
-              data-lead-id={lead.id}
-              variant="primary"
-              size="lg"
-              icon="phone"
-              className="h-13! flex-1 text-lg tabular-nums"
-              onClick={() => onDial?.("call")}
-            >
-              Call {formatPhone(lead.phone)}
-            </LinkButton>
-            {!isTouch && (
-              <IconButton
-                name={copied ? "check" : "copy"}
-                size="lg"
-                variant="secondary"
-                label={copied ? "Copied" : "Copy number (C)"}
-                onClick={() => void copy()}
-                className="h-13! w-13!"
-              />
-            )}
-          </div>
-          <div className="flex gap-1.5">
-            {lead.alt_phone && (
-              <LinkButton
-                href={telHref(lead.alt_phone)}
-                data-lead-id={lead.id}
-                variant="secondary"
-                icon="phone"
-                className="flex-1 tabular-nums"
-                onClick={() => onDial?.("alt")}
-              >
-                Other: {formatPhone(lead.alt_phone)}
-              </LinkButton>
-            )}
-            <LinkButton
-              href={whatsappHref(lead.phone)}
-              target="_blank"
-              rel="noreferrer"
-              variant="secondary"
-              icon="message"
-              className={lead.alt_phone ? "" : "flex-1"}
-              onClick={() => onDial?.("whatsapp")}
-            >
-              WhatsApp
-            </LinkButton>
-          </div>
+      {/* ------------------------------------------------------------ dial
+          The one control on the screen that must never be missed or mis-tapped: full width, tall, first. */}
+      <div className="space-y-2.5">
+        <LinkButton
+          href={telHref(lead.phone)}
+          data-lead-id={lead.id}
+          variant="primary"
+          size="lg"
+          icon="phone"
+          className="h-14! w-full rounded-2xl! text-lg tabular-nums shadow-raised"
+          onClick={() => onDial?.("call")}
+        >
+          Call {formatPhone(lead.phone)}
+        </LinkButton>
+        <div className="grid grid-flow-col auto-cols-fr gap-2.5">
+          <a
+            href={whatsappHref(lead.phone)}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => onDial?.("whatsapp")}
+            className={TILE}
+          >
+            <Icon name="message" size={21} />
+            WhatsApp
+          </a>
+          {lead.alt_phone && (
+            <a href={telHref(lead.alt_phone)} data-lead-id={lead.id} onClick={() => onDial?.("alt")} className={TILE}>
+              <Icon name="phone" size={21} />
+              <span className="tabular-nums">Other number</span>
+            </a>
+          )}
+          {!isTouch && (
+            <button type="button" onClick={() => void copy()} className={TILE} aria-label={copied ? "Copied" : "Copy number (C)"}>
+              <Icon name={copied ? "check" : "copy"} size={21} />
+              {copied ? "Copied" : "Copy number"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -284,7 +279,8 @@ export function LeadCard({
       )}
 
       {/* ----------------------------------------------------- the facts */}
-      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-card bg-sunken px-3.5 py-3 text-sm">
+      <Card padded={false} className="overflow-hidden">
+      <dl className="divide-y divide-line-soft text-[15px]">
         <Fact label="Last call">
           {lead.last_outcome ? (
             <>
@@ -348,6 +344,7 @@ export function LeadCard({
           </Fact>
         )}
       </dl>
+      </Card>
 
       {(lead.follow_up_note || lead.remarks) && (
         <div className="mt-3 space-y-1 text-sm">
@@ -379,9 +376,9 @@ export function LeadCard({
           which way - "they rang" matters, because a donor who called back is
           not the same conversation as a fourth unanswered attempt. */}
       {lead.recent_activities.length > 0 && (
-        <div className="mt-4 border-t border-line-soft pt-3">
+        <Card>
           <div className="mb-2 flex items-baseline justify-between gap-2">
-            <p className="text-2xs font-semibold uppercase tracking-[0.08em] text-ink-muted">Calls and notes</p>
+            <p className="text-sm font-semibold text-ink">Calls and notes</p>
             <Link
               href={callsHref(lead.id)}
               className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-brand-700 hover:underline"
@@ -453,7 +450,7 @@ export function LeadCard({
               <Icon name="arrowRight" size={12} />
             </Link>
           </div>
-        </div>
+        </Card>
       )}
       {!lead.recent_activities.length && (
         <p className="mt-3 text-xs text-ink-muted">
@@ -465,15 +462,15 @@ export function LeadCard({
         </p>
       )}
     {giving && <DonationHistoryDialog leadId={lead.id} name={lead.name ?? "Donor"} onClose={() => setGiving(false)} />}
-    </Card>
+    </div>
   );
 }
 
-function Fact({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
+function Fact({ label, children }: { label: string; children: ReactNode; wide?: boolean }) {
   return (
-    <div className={`min-w-0 ${wide ? "col-span-2" : ""}`}>
-      <dt className="text-2xs font-medium uppercase tracking-[0.06em] text-ink-muted">{label}</dt>
-      <dd className="mt-0.5 break-words text-ink">{children}</dd>
+    <div className="flex min-w-0 items-baseline justify-between gap-4 px-4 py-3">
+      <dt className="flex-none text-ink-soft">{label}</dt>
+      <dd className="min-w-0 break-words text-right text-ink">{children}</dd>
     </div>
   );
 }
