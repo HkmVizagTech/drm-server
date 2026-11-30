@@ -632,6 +632,8 @@ router.post('/offline', async (req, res) => {
   let synced = false;
   // The credit written below for a caller's receipt, so the Collected list can show it with its real method.
   let handCreditId: string | null = null;
+  // This gift's id in DRM, so the screen can attach what happens next to it (the brick photo at a live counter).
+  let donationId: string | null = null;
   try {
     const snapshot = await fetchDonorSnapshot(siteKey, String(donor_mobile));
     if (snapshot?.found) {
@@ -719,6 +721,7 @@ router.post('/offline', async (req, res) => {
           ]
         );
         synced = (marked.rowCount ?? 0) > 0;
+        donationId = marked.rows[0]?.id ?? null;
 
         /* THE CALLER WHO RAISED IT IS CREDITED.
 
@@ -825,6 +828,7 @@ router.post('/offline', async (req, res) => {
     site: siteKey,
     receiptNumber,
     externalId: issued.externalId,
+    donationId,
     donorName: issued.donorName,
     amount: issued.amount,
     synced,

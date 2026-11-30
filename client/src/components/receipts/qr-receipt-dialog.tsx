@@ -437,7 +437,7 @@ export function ReceiptDialog({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
-  const [sent, setSent] = useState<{ receiptNo: string | null; message: string; sentTo: string | null } | null>(null);
+  const [sent, setSent] = useState<{ receiptNo: string | null; message: string; sentTo: string | null; externalRef: string | null; site: string; phone: string; seva: string } | null>(null);
   const [v, setV] = useState<ReceiptValues>(emptyReceipt());
   const set = (patch: Partial<ReceiptValues>) => setV((x) => ({ ...x, ...patch }));
   void currentUserName;
@@ -535,6 +535,10 @@ export function ReceiptDialog({
           receiptNo: r.receipt_number,
           message: `Receipt ${r.receipt_number ?? ""} sent for ${currency(Number(payment.amount))}.`,
           sentTo: r.sent_to ?? digits10(v.mobile),
+          externalRef: r.external_donation_id,
+          site: receiptSite || "hkmv",
+          phone: digits10(v.mobile),
+          seva: v.seva,
         });
         return;
       }
@@ -553,6 +557,7 @@ export function ReceiptDialog({
         amount={Number(payment.amount)}
         receiptNo={sent.receiptNo}
         sentTo={sent.sentTo}
+        brick={sent.externalRef ? { seva: sent.seva, target: { externalRef: sent.externalRef, site: sent.site, phone: sent.phone } } : undefined}
         resend={() =>
           apiClient.post<{ sentTo: string | null; receiptNumber: string | null }>(
             `/api/crm/qr/payments/${payment.id}/resend-receipt`,

@@ -55,6 +55,8 @@ import { sendBrickToDevotee } from '../services/whatsappBrick';
 import { ensureConversation, sendOutbound, sniffMime, windowOpen, chatTemplates } from '../services/whatsappChat';
 import { notify } from '../services/notifications';
 import { upsertLead, logCallForLead } from './crm';
+import { fetchDonorSnapshot, isSiteConfigured, type SiteKey } from '../services/hkmvClient';
+import { upsertDonorSnapshot } from '../services/hkmvSync';
 import type { UserRole } from '../types';
 
 const router = Router();
@@ -916,14 +918,17 @@ router.patch('/:ref', allow(...MANAGE), async (req, res) => {
 // ONE PICTURE PER BRICK. The new file replaces the old one and the old file is
 // deleted (the database copy and the R2 object), so storage never fills with
 // pictures nobody will look at. The same file uploaded again is refused.
-router.post('/:ref/image', allow(...UPLOAD), async (req, res) => {
-  const mime = String(req.body?.mime ?? '').toLowerCase();
-  const base64 = String(req.body?.base64 ?? '');
-  if (!IMAGE_TYPES.includes(mime)) return res.status(400).json({ error: 'Upload a JPG, PNG or WebP picture.' });
-  if (!base64) return res.status(400).json({ error: 'No picture received.' });
+type Stored = { status: number; body: Record<string, unknown>; itemId?: string };
+
+/** Put a brick's one picture in (replacing any earlier one). Shared by the printer's upload and the live counter. */
+async function storePicture(ref: string, userId: string | undefined, mimeIn: unknown, base64In: unknown): Promise<Stored> {
+  const mime = String(mimeIn ?? '').toLowerCase();
+  const base64 = String(base64In ?? '');
+  if (!IMAGE_TYPES.includes(mime)) return { status: 400, body: { error: 'Upload a JPG, PNG or WebP picture.' } };
+  if (!base64) return { status: 400, body: { error: 'No picture received.' } };
   const bytes = Buffer.from(base64, 'base64');
-  if (!bytes.length) return res.status(400).json({ error: 'Could not read that picture.' });
-  if (bytes.length > MAX_IMAGE_BYTES) return res.status(413).json({ error: 'That picture is over 5 MB. Use a smaller one.' });
+  if (!bytes.length) return { status: 400, body: { error: 'Could not read that picture.' } };
+  if (bytes.length > MAX_IMAGE_BYTES) return { status: 413, body: { error: 'That picture is over 5 MB. Use a smaller one.' } };
   const hash = createHash('sha256').update(bytes).digest('hex');
 
   const locked = (status: string, calledAt: unknown) =>
@@ -933,71 +938,142 @@ router.post('/:ref/image', allow(...UPLOAD), async (req, res) => {
       ? 'A caller has already started on this brick, so its picture cannot be changed.'
       : null;
 
+  const item = await itemFor(ref);
+  if (!item) return { status: 404, body: { error: 'Record not found.' } };
+  const why = locked(item.status, item.called_at);
+  if (why) return { status: 409, body: { error: why } };
+
+  const pictureId = randomUUID();
+  let r2Key: string | null = null;
+  if (isConfigured() && !onTestDatabase()) {
+    const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+    const key = `seva-wall/${item.id}/${pictureId}.${ext}`;
+    if ((await putObject(key, bytes, mime)).ok) r2Key = key;
+  }
+
+  let replaced: { id: string; r2_key: string | null }[] = [];
+  const client = await pool.connect();
   try {
-    const item = await itemFor(String(req.params.ref));
-    if (!item) return notFound(res);
-    const why = locked(item.status, item.called_at);
-    if (why) return res.status(409).json({ error: why });
-
-    const pictureId = randomUUID();
-    let r2Key: string | null = null;
-    if (isConfigured() && !onTestDatabase()) {
-      const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
-      const key = `seva-wall/${item.id}/${pictureId}.${ext}`;
-      if ((await putObject(key, bytes, mime)).ok) r2Key = key;
-    }
-
-    let replaced: { id: string; r2_key: string | null }[] = [];
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      // Re-check under a lock so two uploads at once cannot both go through.
-      const now = await client.query('SELECT status, called_at FROM seva_wall_items WHERE id = $1 FOR UPDATE', [item.id]);
-      const why2 = locked(now.rows[0].status, now.rows[0].called_at);
-      if (why2) {
-        await client.query('ROLLBACK');
-        if (r2Key) void deleteObject(r2Key);
-        return res.status(409).json({ error: why2 });
-      }
-      const same = await client.query('SELECT 1 FROM seva_wall_pictures WHERE item_id = $1 AND sha256 = $2', [item.id, hash]);
-      if (same.rowCount) {
-        await client.query('ROLLBACK');
-        if (r2Key) void deleteObject(r2Key);
-        return res.status(409).json({ error: 'That is the same picture as before. Upload the new one.' });
-      }
-      const old = await client.query('SELECT id, r2_key FROM seva_wall_pictures WHERE item_id = $1', [item.id]);
-      replaced = old.rows;
-      await client.query('DELETE FROM seva_wall_pictures WHERE item_id = $1', [item.id]);
-      await client.query(
-        `INSERT INTO seva_wall_pictures (id, item_id, mime, data, r2_key, size_bytes, sha256, uploaded_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [pictureId, item.id, mime, r2Key ? null : bytes, r2Key, bytes.length, hash, req.user?.userId ?? null]
-      );
-      await client.query(
-        `UPDATE seva_wall_items
-            SET status = 'in_review', review_note = NULL, awaiting_reply_at = NULL,
-                share_token = COALESCE(share_token, $2), updated_at = NOW()
-          WHERE id = $1`,
-        [item.id, randomBytes(16).toString('hex')]
-      );
-      await client.query('COMMIT');
-    } catch (e) {
-      await client.query('ROLLBACK').catch(() => undefined);
+    await client.query('BEGIN');
+    // Re-check under a lock so two uploads at once cannot both go through.
+    const now = await client.query('SELECT status, called_at FROM seva_wall_items WHERE id = $1 FOR UPDATE', [item.id]);
+    const why2 = locked(now.rows[0].status, now.rows[0].called_at);
+    if (why2) {
+      await client.query('ROLLBACK');
       if (r2Key) void deleteObject(r2Key);
-      throw e;
-    } finally {
-      client.release();
+      return { status: 409, body: { error: why2 } };
     }
+    const same = await client.query('SELECT 1 FROM seva_wall_pictures WHERE item_id = $1 AND sha256 = $2', [item.id, hash]);
+    if (same.rowCount) {
+      await client.query('ROLLBACK');
+      if (r2Key) void deleteObject(r2Key);
+      return { status: 409, body: { error: 'That is the same picture as before. Upload the new one.' } };
+    }
+    const old = await client.query('SELECT id, r2_key FROM seva_wall_pictures WHERE item_id = $1', [item.id]);
+    replaced = old.rows;
+    await client.query('DELETE FROM seva_wall_pictures WHERE item_id = $1', [item.id]);
+    await client.query(
+      `INSERT INTO seva_wall_pictures (id, item_id, mime, data, r2_key, size_bytes, sha256, uploaded_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [pictureId, item.id, mime, r2Key ? null : bytes, r2Key, bytes.length, hash, userId ?? null]
+    );
+    await client.query(
+      `UPDATE seva_wall_items
+          SET status = 'in_review', review_note = NULL, awaiting_reply_at = NULL,
+              share_token = COALESCE(share_token, $2), updated_at = NOW()
+        WHERE id = $1`,
+      [item.id, randomBytes(16).toString('hex')]
+    );
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    if (r2Key) void deleteObject(r2Key);
+    throw e;
+  } finally {
+    client.release();
+  }
 
-    // The new picture is safely in; now the old files can go. A failure here only
-    // leaves an orphan in the bucket, never a lost picture, so it is logged and
-    // not raised.
-    for (const o of replaced) if (o.r2_key) void deleteObject(o.r2_key);
-    await logEvent(pool, item.id, replaced.length ? 'replaced' : 'uploaded', req.user?.userId);
-    res.status(201).json({ ref: String(req.params.ref), status: 'in_review', replaced: replaced.length > 0 });
+  // The new picture is safely in; now the old files can go. A failure here only
+  // leaves an orphan in the bucket, never a lost picture, so it is logged and
+  // not raised.
+  for (const o of replaced) if (o.r2_key) void deleteObject(o.r2_key);
+  await logEvent(pool, item.id, replaced.length ? 'replaced' : 'uploaded', userId);
+  return { status: 201, body: { ref, status: 'in_review', replaced: replaced.length > 0 }, itemId: item.id };
+}
+
+router.post('/:ref/image', allow(...UPLOAD), async (req, res) => {
+  try {
+    const r = await storePicture(String(req.params.ref), req.user?.userId, req.body?.mime, req.body?.base64);
+    res.status(r.status).json(r.body);
   } catch (err) {
     console.error('seva-wall upload error:', (err as Error).message);
     res.status(500).json({ error: 'Could not save the picture.' });
+  }
+});
+
+// THE LIVE COUNTER. At an event the brick is printed on the spot, the donor takes it away, and the receipt is
+// raised in DRM afterwards - so the brick must not come back to "Bricks to print". The person at the counter
+// photographs the printed brick and this records it against the donation: the picture goes in, the donor has
+// been met in person (so "called" is done), and if the photo was also shared with them on WhatsApp the brick
+// is finished. Not shared yet: it waits on the callers' Seva wall to be sent, with nothing left to print.
+//
+// Whoever raises receipts may do it - not only the printer, who has no receipt screen.
+const COUNTER: UserRole[] = ['admin', 'accountant', 'volunteer_coordinator', 'caller'];
+
+/**
+ * The DRM donation a counter brick belongs to. A receipt raised in DRM hands back the donation's id. A QR
+ * receipt only knows the site's own id (external_ref), and DRM may not have the donation yet - then it is
+ * fetched from the site by the donor's number, the same way a hand-raised receipt is brought in.
+ */
+async function counterDonationId(b: Record<string, unknown>): Promise<string | null> {
+  const direct = String(b.donation_id ?? '');
+  if (UUID_RE.test(direct)) return direct;
+  const ext = String(b.external_ref ?? '').trim();
+  if (!ext) return null;
+  const find = async () => (await pool.query('SELECT id FROM donations WHERE external_ref = $1 LIMIT 1', [ext])).rows[0]?.id as string | undefined;
+  let id = await find();
+  const site = String(b.site ?? 'hkmv') as SiteKey;
+  const phone = String(b.phone ?? '').replace(/\D/g, '').slice(-10);
+  if (!id && (site === 'hkmv' || site === 'annadan') && phone.length === 10 && isSiteConfigured(site)) {
+    try {
+      const snap = await fetchDonorSnapshot(site, phone);
+      if (snap?.found) await upsertDonorSnapshot(snap, site);
+    } catch (e) {
+      console.error('seva-wall counter: could not fetch the donation (non-fatal):', (e as Error).message);
+    }
+    id = await find();
+  }
+  return id ?? null;
+}
+
+router.post('/counter', allow(...COUNTER), async (req, res) => {
+  try {
+    const ref = await counterDonationId(req.body ?? {});
+    if (!ref) {
+      return res.status(404).json({ error: 'DRM has not received this donation yet. Try again in a minute, or add the picture from Bricks to print.' });
+    }
+    const stored = await storePicture(ref, req.user?.userId, req.body?.mime, req.body?.base64);
+    if (stored.status !== 201 || !stored.itemId) return res.status(stored.status).json(stored.body);
+    const shared = req.body?.shared === true;
+    const uid = req.user?.userId ?? null;
+    const r = await pool.query(
+      `UPDATE seva_wall_items
+          SET called_at = COALESCE(called_at, NOW()), called_by = COALESCE(called_by, $2),
+              whatsapp_sent_at = CASE WHEN $3::boolean THEN COALESCE(whatsapp_sent_at, NOW()) ELSE whatsapp_sent_at END,
+              whatsapp_sent_by = CASE WHEN $3::boolean THEN COALESCE(whatsapp_sent_by, $2) ELSE whatsapp_sent_by END,
+              status  = CASE WHEN $3::boolean THEN 'sent' ELSE status END,
+              sent_at = CASE WHEN $3::boolean THEN COALESCE(sent_at, NOW()) ELSE sent_at END,
+              sent_by = CASE WHEN $3::boolean THEN COALESCE(sent_by, $2) ELSE sent_by END,
+              updated_at = NOW()
+        WHERE id = $1 AND status = 'in_review'
+        RETURNING status`,
+      [stored.itemId, uid, shared]
+    );
+    await logEvent(pool, stored.itemId, 'counter', req.user?.userId, shared ? 'Printed at the counter; shared with the donor' : 'Printed at the counter');
+    res.status(201).json({ ref, status: r.rows[0]?.status ?? 'in_review', finished: r.rows[0]?.status === 'sent' });
+  } catch (err) {
+    console.error('seva-wall counter error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not save the brick.' });
   }
 });
 

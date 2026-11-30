@@ -11,6 +11,7 @@ import { apiClient } from "@/lib/api";
 import { currency, dateTime, istToday } from "@/lib/format";
 import { Alert, Button, Checkbox, Field, Input, Modal, SegmentedControl, Skeleton, Textarea } from "@/components/ui";
 import { SevaPicker, sevaListAvailable, useSevaCatalog } from "@/components/receipts/seva-picker";
+import { CounterBrick, isWallSeva, type CounterTarget } from "@/components/receipts/counter-brick";
 
 export interface ReceiptValues {
   donorName: string;
@@ -225,10 +226,13 @@ export function ReceiptSent({
   resend,
   onClose,
   onAnother,
+  brick,
 }: {
   amount: number;
   receiptNo: string | null;
   sentTo?: string | null;
+  /** A brick, square foot or Mandir seva: offers to record the brick printed at the live counter. */
+  brick?: { seva: string; target: CounterTarget };
   resend?: () => Promise<{ sentTo: string | null; receiptNumber: string | null }>;
   onClose: () => void;
   onAnother?: () => void;
@@ -296,6 +300,7 @@ export function ReceiptSent({
           {note.text}
         </Alert>
       )}
+      {brick && isWallSeva(brick.seva, amount) && <CounterBrick target={brick.target} />}
     </Modal>
   );
 }
@@ -314,7 +319,7 @@ export function ManualReceiptDialog({ onClose, onSaved }: { onClose: () => void;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
-  const [done, setDone] = useState<{ amount: number; receiptNo: string | null } | null>(null);
+  const [done, setDone] = useState<{ amount: number; receiptNo: string | null; donationId: string | null; seva: string; phone: string } | null>(null);
   const [known, setKnown] = useState<string | null>(null);
 
   // A returning donor fills themselves in - only blanks, never over typing.
@@ -370,7 +375,7 @@ export function ManualReceiptDialog({ onClose, onSaved }: { onClose: () => void;
     setBusy(true);
     setError(null);
     try {
-      const r = await apiClient.post<{ receiptNumber: string | null }>("/api/donations/offline", {
+      const r = await apiClient.post<{ receiptNumber: string | null; donationId?: string | null }>("/api/donations/offline", {
         site: v.site,
         donor_name: v.donorName.trim(),
         donor_mobile: mobile,
@@ -387,7 +392,7 @@ export function ManualReceiptDialog({ onClose, onSaved }: { onClose: () => void;
         want_prasadam: v.wantPrasadam,
         prasadam_address: v.want80G || v.wantPrasadam ? v.address.trim() : undefined,
       });
-      setDone({ amount: amt, receiptNo: r.receiptNumber });
+      setDone({ amount: amt, receiptNo: r.receiptNumber, donationId: r.donationId ?? null, seva: v.seva, phone: mobile });
       onSaved?.();
     } catch (e) {
       setError((e as Error).message);
@@ -401,6 +406,7 @@ export function ManualReceiptDialog({ onClose, onSaved }: { onClose: () => void;
       <ReceiptSent
         amount={done.amount}
         receiptNo={done.receiptNo}
+        brick={done.donationId ? { seva: done.seva, target: { donationId: done.donationId, phone: done.phone } } : undefined}
         onClose={onClose}
         onAnother={() => {
           setDone(null);
