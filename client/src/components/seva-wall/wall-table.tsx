@@ -26,6 +26,8 @@ import { currency, dateTime, istDayPlus, istToday, number, shortDate } from "@/l
 import {
   Alert,
   Badge,
+  Card,
+  Skeleton,
   Button,
   EmptyState,
   Field,
@@ -605,6 +607,7 @@ export default function WallTable({ view }: { view: WallView }) {
   const [uploadNote, setUploadNote] = useState("");
   // A picture chosen but not yet sent: shown for checking first.
   const [pending, setPending] = useState<{ row: Row; file: File; url: string } | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   // The same, but straight from the phone's camera.
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -765,6 +768,204 @@ export default function WallTable({ view }: { view: WallView }) {
     { key: "sent", label: "Done", count: counts.sent ?? 0 },
   ];
 
+  // The same three pieces of a brick's row, used by the laptop's table and the phone's cards.
+  const statusBlock = (r: Row) => (
+    <>
+                    <StatusBadge row={r} waitingForReview={isPrinter} />
+                    {r.awaiting_reply && (
+                      <span className="mt-1 block">
+                        <Badge tone="warn" dot>
+                          {isPrinter ? "Waiting for the caller's answer" : "Printer asked a question"}
+                        </Badge>
+                      </span>
+                    )}
+                    {r.status === "needs_reprint" && r.review_note && (
+                      <span className="mt-1 block max-w-xs text-xs text-danger">
+                        Sent back: {r.review_note}
+                        {r.reviewed_at ? ` (${shortDate(r.reviewed_at)})` : ""}
+                      </span>
+                    )}
+                    {(isPrinter || role === "admin" || role === "caller") && (
+                      <span className="mt-1 block">
+                        <MessagesButton row={r} viewer={role ?? ""} onOpen={() => setTalking(r)} />
+                      </span>
+                    )}
+                    {r.status === "in_review" && r.called_at && r.called_by_name && (
+                      <span className="mt-1 block text-xs text-ink-muted">Called by {r.called_by_name}</span>
+                    )}
+                    {/* What the donor said when they answered: kept on the row while it is open
+                        and shown beside "Done" once it is finished. */}
+                    {(r.status === "in_review" || r.status === "sent") && view !== "print" && r.last_call_note && (
+                      <span className="mt-1 block max-w-xs text-xs text-ink-soft">"{r.last_call_note}"</span>
+                    )}
+                    {r.status === "in_review" && view !== "print" && r.follow_up_on && (
+                      <span className="mt-1 block">
+                        <Badge tone="info" icon="calendar">
+                          {r.follow_up_on <= todayIST() ? "Call again today" : `Call again ${dayLabel(r.follow_up_on)}`}
+                        </Badge>
+                      </span>
+                    )}
+                    {r.status === "sent" && (
+                      <span className="mt-1 block text-xs text-ink-muted">
+                        {r.sent_by_name ? `by ${r.sent_by_name}` : ""}
+                        {r.sent_at ? ` ${shortDate(r.sent_at)}` : ""}
+                      </span>
+                    )}
+    </>
+  );
+  const updateBlock = (r: Row) => (
+    <>
+                      {r.status === "in_review" && r.devotee_name ? (
+                        // A devotee's brick: the devotee shares it with their donor, so the caller reviews the
+                        // picture and approves it (the devotee is then sent it on WhatsApp) or sends it back.
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button size="xs" variant="primary" icon="check" loading={busy === r.ref} onClick={() => void approve(r)}>
+                            Approve
+                          </Button>
+                          <Button size="xs" variant="ghost" icon="arrowLeft" onClick={() => setSendingBack(r)}>
+                            Send back
+                          </Button>
+                        </div>
+                      ) : r.status === "in_review" ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button size="xs" variant="secondary" icon="check" onClick={() => setLogging(r)}>
+                            Answered
+                          </Button>
+                          {/* Once the WhatsApp has gone out, the only thing left to record is the
+                              donor answering - so that is the only button. */}
+                          {!r.whatsapp_sent_at && (
+                            <>
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                icon="phoneMissed"
+                                loading={busy === r.ref}
+                                onClick={() => void act(r.ref, "call", { outcome: "no_answer" }, "Marked: not answered")}
+                              >
+                                Not answered
+                              </Button>
+                              <Button
+                                size="xs"
+                                variant="whatsapp"
+                                loading={busy === r.ref}
+                                onClick={() => void act(r.ref, "mark-sent", {}, "Marked: WhatsApp sent")}
+                              >
+                                WhatsApp sent
+                              </Button>
+                            </>
+                          )}
+                          <Button size="xs" variant="ghost" icon="arrowLeft" onClick={() => setSendingBack(r)}>
+                            Send back
+                          </Button>
+                        </div>
+                      ) : r.awaiting_reply ? (
+                        <Button size="xs" variant="primary" icon="message" onClick={() => setTalking(r)}>
+                          Answer the printer
+                        </Button>
+                      ) : (
+                        <Badge tone="good" icon="checkCircle">Done</Badge>
+                      )}
+    </>
+  );
+  const uploadBlock = (r: Row) => (
+    <>
+                      {r.status === "to_print" || r.status === "needs_reprint" ? (
+                        <div className="flex items-center gap-3">
+                          {/* The picture that was sent back, so what to fix can be seen next to why. */}
+                          {r.status === "needs_reprint" && r.has_previous_image && (
+                            <div className="text-center">
+                              <Picture row={r} previous />
+                              <span className="mt-0.5 block text-[11px] text-ink-muted">Sent back</span>
+                            </div>
+                          )}
+                          <Button
+                            size="sm"
+                            variant={r.status === "needs_reprint" ? "primary" : "secondary"}
+                            icon="upload"
+                            loading={busy === r.ref}
+                            onClick={() => pickFile(r)}
+                          >
+                            {r.status === "needs_reprint" ? "Upload new picture" : "Upload"}
+                          </Button>
+                        </div>
+                      ) : r.status === "in_review" && !r.called_at ? (
+                        <div className="flex items-center gap-3">
+                          {r.has_image && <Picture row={r} />}
+                          <Button size="xs" variant="secondary" icon="refresh" loading={busy === r.ref} onClick={() => pickFile(r)}>
+                            Replace picture
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-3">
+                          {r.has_image && <Picture row={r} />}
+                          <span className="text-ink-faint">Uploaded</span>
+                        </div>
+                      )}
+    </>
+  );
+
+  /** A phone's view of one brick: who and what first, then where it stands, then the one thing to do next. */
+  const brickCard = (r: Row) => (
+    <Card key={r.ref} padded={false} className={`overflow-hidden ${r.status === "needs_reprint" && view === "print" ? "ring-1 ring-danger/40" : ""}`}>
+      <div className="flex items-start gap-3 p-4">
+        {r.has_image ? (
+          <div className="flex-none">
+            <Picture row={r} />
+          </div>
+        ) : (
+          <span className="grid h-12 w-12 flex-none place-items-center rounded-xl bg-neutral-100 text-ink-muted">
+            <Icon name="box" size={22} weight="fill" />
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="text-[17px] font-semibold leading-snug text-ink [overflow-wrap:anywhere]">
+            {view === "print" ? printName(r) : r.donor_name || "-"}
+          </p>
+          {view === "print" && r.honoree_name && r.donor_name && <p className="mt-0.5 text-[13px] text-ink-muted">Donor: {r.donor_name}</p>}
+          {view !== "print" && r.honoree_name && <p className="mt-0.5 text-[13px] text-ink-muted">For {r.honoree_name}</p>}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Badge tone="brand">{KIND_LABEL[r.kind]}</Badge>
+            {showMoney && r.amount != null && <span className="text-[14px] font-semibold tabular-nums text-ink">{currency(r.amount)}</span>}
+            <span className="text-[13px] text-ink-muted">
+              {view === "print" && isPrinter ? `waiting ${waiting(r.donated_at)}` : shortDate(r.donated_at)}
+            </span>
+            {r.origin === "manual" && <Badge tone="neutral">{r.devotee_name ? `Added by ${r.devotee_name}` : "Added by hand"}</Badge>}
+          </div>
+          {showMoney && (r.phone || r.receipt_number) && (
+            <p className="mt-1.5 text-[13px] text-ink-muted">
+              {r.phone && <span className="tabular-nums">{r.phone}</span>}
+              {r.phone && r.receipt_number && " · "}
+              {r.receipt_number && <span className="font-mono text-xs">{r.receipt_number}</span>}
+            </p>
+          )}
+        </div>
+        {view !== "contact" &&
+          (isAdmin ? (
+            <Select
+              value={r.priority}
+              onChange={(v) => void setRowPriority(r.ref, v)}
+              ariaLabel={`Priority for ${r.donor_name ?? "record"}`}
+              className="w-[7.5rem] flex-none"
+            >
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </Select>
+          ) : (
+            <Badge tone={PRIORITY_TONE[r.priority]}>{r.priority[0].toUpperCase() + r.priority.slice(1)}</Badge>
+          ))}
+      </div>
+      <div className="border-t border-line-soft bg-sunken/50 px-4 py-3">{statusBlock(r)}</div>
+      {view === "contact" && canContact && (
+        <div className="space-y-2.5 border-t border-line-soft px-4 py-3">
+          <ContactIcons row={r} />
+          {updateBlock(r)}
+        </div>
+      )}
+      {view !== "contact" && canUpload && <div className="border-t border-line-soft px-4 py-3">{uploadBlock(r)}</div>}
+    </Card>
+  );
+
   return (
     <div>
       <PageHeader
@@ -875,12 +1076,18 @@ export default function WallTable({ view }: { view: WallView }) {
             }}
           />
         )}
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          placeholder={isPrinter ? "Search name" : "Search name, phone or receipt"}
-          className="w-full sm:w-64"
-        />
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder={isPrinter ? "Search name" : "Search name, phone or receipt"}
+            className="min-w-0 flex-1 sm:w-64 sm:flex-none"
+          />
+          <Button variant="secondary" icon="filter" className="flex-none sm:hidden" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+            Filters
+          </Button>
+        </div>
+        <div className={showFilters ? "contents" : "hidden sm:contents"}>
         <Select
           value={kind}
           onChange={(v) => {
@@ -951,6 +1158,7 @@ export default function WallTable({ view }: { view: WallView }) {
             <option value="low">Low</option>
           </Select>
         )}
+        </div>
       </div>
 
       {error && (
@@ -959,7 +1167,36 @@ export default function WallTable({ view }: { view: WallView }) {
         </div>
       )}
 
-      <TableShell>
+      {/* A phone: one card per brick. */}
+      <div className="space-y-3 md:hidden">
+        {!data ? (
+          [0, 1, 2].map((i) => <Skeleton key={i} className="h-40 w-full" />)
+        ) : data.rows.length === 0 ? (
+          <Card padded={false}>
+            <EmptyState
+              icon="box"
+              title={view === "print" ? "Nothing to print" : view === "contact" ? "Nothing to contact yet" : "No records"}
+              message={
+                view === "print"
+                  ? "New bricks appear here when a donor gives Rs 1,500 or more to Mandir nirmana, Brick or Square foot seva."
+                  : view === "contact"
+                  ? "Bricks appear here once the printer uploads their picture."
+                  : "Donations of Rs 1,500 or more to Mandir nirmana, Brick or Square foot seva appear here on their own."
+              }
+            />
+          </Card>
+        ) : (
+          data.rows.map((r) => brickCard(r))
+        )}
+        {data && data.total > 0 && (
+          <Card padded={false} className="overflow-hidden">
+            <Pagination page={data.page} limit={data.limit} total={data.total} totalPages={data.total_pages} onPage={setPage} unit="records" />
+          </Card>
+        )}
+      </div>
+
+      <div className="hidden md:block">
+      <TableShell stack={false}>
         <Thead>
           {view === "contact" && <Th>Picture</Th>}
           {view !== "contact" && <Th>Priority</Th>}
@@ -1072,46 +1309,7 @@ export default function WallTable({ view }: { view: WallView }) {
                   {view === "print" && isPrinter && <Td className="whitespace-nowrap">{waiting(r.donated_at)}</Td>}
                   {view !== "print" && <Td className="whitespace-nowrap">{shortDate(r.donated_at)}</Td>}
                   <Td>
-                    <StatusBadge row={r} waitingForReview={isPrinter} />
-                    {r.awaiting_reply && (
-                      <span className="mt-1 block">
-                        <Badge tone="warn" dot>
-                          {isPrinter ? "Waiting for the caller's answer" : "Printer asked a question"}
-                        </Badge>
-                      </span>
-                    )}
-                    {r.status === "needs_reprint" && r.review_note && (
-                      <span className="mt-1 block max-w-xs text-xs text-danger">
-                        Sent back: {r.review_note}
-                        {r.reviewed_at ? ` (${shortDate(r.reviewed_at)})` : ""}
-                      </span>
-                    )}
-                    {(isPrinter || role === "admin" || role === "caller") && (
-                      <span className="mt-1 block">
-                        <MessagesButton row={r} viewer={role ?? ""} onOpen={() => setTalking(r)} />
-                      </span>
-                    )}
-                    {r.status === "in_review" && r.called_at && r.called_by_name && (
-                      <span className="mt-1 block text-xs text-ink-muted">Called by {r.called_by_name}</span>
-                    )}
-                    {/* What the donor said when they answered: kept on the row while it is open
-                        and shown beside "Done" once it is finished. */}
-                    {(r.status === "in_review" || r.status === "sent") && view !== "print" && r.last_call_note && (
-                      <span className="mt-1 block max-w-xs text-xs text-ink-soft">"{r.last_call_note}"</span>
-                    )}
-                    {r.status === "in_review" && view !== "print" && r.follow_up_on && (
-                      <span className="mt-1 block">
-                        <Badge tone="info" icon="calendar">
-                          {r.follow_up_on <= todayIST() ? "Call again today" : `Call again ${dayLabel(r.follow_up_on)}`}
-                        </Badge>
-                      </span>
-                    )}
-                    {r.status === "sent" && (
-                      <span className="mt-1 block text-xs text-ink-muted">
-                        {r.sent_by_name ? `by ${r.sent_by_name}` : ""}
-                        {r.sent_at ? ` ${shortDate(r.sent_at)}` : ""}
-                      </span>
-                    )}
+                    {statusBlock(r)}
                   </Td>
 
                   {view === "contact" && canContact && (
@@ -1121,93 +1319,13 @@ export default function WallTable({ view }: { view: WallView }) {
                   )}
                   {view === "contact" && canContact && (
                     <Td>
-                      {r.status === "in_review" && r.devotee_name ? (
-                        // A devotee's brick: the devotee shares it with their donor, so the caller reviews the
-                        // picture and approves it (the devotee is then sent it on WhatsApp) or sends it back.
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button size="xs" variant="primary" icon="check" loading={busy === r.ref} onClick={() => void approve(r)}>
-                            Approve
-                          </Button>
-                          <Button size="xs" variant="ghost" icon="arrowLeft" onClick={() => setSendingBack(r)}>
-                            Send back
-                          </Button>
-                        </div>
-                      ) : r.status === "in_review" ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button size="xs" variant="secondary" icon="check" onClick={() => setLogging(r)}>
-                            Answered
-                          </Button>
-                          {/* Once the WhatsApp has gone out, the only thing left to record is the
-                              donor answering - so that is the only button. */}
-                          {!r.whatsapp_sent_at && (
-                            <>
-                              <Button
-                                size="xs"
-                                variant="ghost"
-                                icon="phoneMissed"
-                                loading={busy === r.ref}
-                                onClick={() => void act(r.ref, "call", { outcome: "no_answer" }, "Marked: not answered")}
-                              >
-                                Not answered
-                              </Button>
-                              <Button
-                                size="xs"
-                                variant="whatsapp"
-                                loading={busy === r.ref}
-                                onClick={() => void act(r.ref, "mark-sent", {}, "Marked: WhatsApp sent")}
-                              >
-                                WhatsApp sent
-                              </Button>
-                            </>
-                          )}
-                          <Button size="xs" variant="ghost" icon="arrowLeft" onClick={() => setSendingBack(r)}>
-                            Send back
-                          </Button>
-                        </div>
-                      ) : r.awaiting_reply ? (
-                        <Button size="xs" variant="primary" icon="message" onClick={() => setTalking(r)}>
-                          Answer the printer
-                        </Button>
-                      ) : (
-                        <Badge tone="good" icon="checkCircle">Done</Badge>
-                      )}
+                      {updateBlock(r)}
                     </Td>
                   )}
 
                   {view !== "contact" && canUpload && (
                     <Td>
-                      {r.status === "to_print" || r.status === "needs_reprint" ? (
-                        <div className="flex items-center gap-3">
-                          {/* The picture that was sent back, so what to fix can be seen next to why. */}
-                          {r.status === "needs_reprint" && r.has_previous_image && (
-                            <div className="text-center">
-                              <Picture row={r} previous />
-                              <span className="mt-0.5 block text-[11px] text-ink-muted">Sent back</span>
-                            </div>
-                          )}
-                          <Button
-                            size="sm"
-                            variant={r.status === "needs_reprint" ? "primary" : "secondary"}
-                            icon="upload"
-                            loading={busy === r.ref}
-                            onClick={() => pickFile(r)}
-                          >
-                            {r.status === "needs_reprint" ? "Upload new picture" : "Upload"}
-                          </Button>
-                        </div>
-                      ) : r.status === "in_review" && !r.called_at ? (
-                        <div className="flex items-center gap-3">
-                          {r.has_image && <Picture row={r} />}
-                          <Button size="xs" variant="secondary" icon="refresh" loading={busy === r.ref} onClick={() => pickFile(r)}>
-                            Replace picture
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-3">
-                          {r.has_image && <Picture row={r} />}
-                          <span className="text-ink-faint">Uploaded</span>
-                        </div>
-                      )}
+                      {uploadBlock(r)}
                     </Td>
                   )}
                   {view === "all" && (
@@ -1233,6 +1351,7 @@ export default function WallTable({ view }: { view: WallView }) {
           </Tbody>
         )}
       </TableShell>
+      </div>
 
       {logging && (
         <LogCall

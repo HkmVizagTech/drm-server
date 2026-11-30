@@ -137,6 +137,36 @@ const SendIcon = () => (
 );
 
 /** A picture, video, voice note or file in a bubble. Fetched with the login, since a bare <img src> cannot carry it. */
+/** A picture opened from a chat: shrunk to fit the screen (never larger), centred on black, with a close button and Save. */
+function PhotoViewer({ url, onClose }: { url: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[70] flex flex-col bg-black/90 backdrop-blur-sm" role="dialog" aria-modal aria-label="Picture" onClick={onClose}>
+      <div className="flex flex-none items-center justify-between px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]" onClick={(e) => e.stopPropagation()}>
+        <a href={url} download="picture.jpg" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-sm font-medium text-white hover:bg-white/25">
+          <Icon name="download" size={16} /> Save
+        </a>
+        <button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25">
+          <Icon name="x" size={18} weight="bold" />
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1 items-center justify-center px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={url} alt="Picture" onClick={(e) => e.stopPropagation()} className="max-h-full max-w-full rounded-xl object-contain shadow-dialog" />
+      </div>
+    </div>
+  );
+}
+
 function Attachment({ m, onOpen }: { m: Msg; onOpen: (url: string) => void }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -900,7 +930,7 @@ function ChatInner() {
                 // Scrolled up to the top: bring in the earlier messages by themselves, as WhatsApp does.
                 if (el.scrollTop < 160 && more && !loadingThread) void loadEarlier();
               }}
-              className="relative flex-1 overflow-y-auto bg-surface px-3 py-4 sm:px-6"
+              className="relative flex-1 overflow-y-auto bg-[#f3f4f7] px-3 py-4 sm:px-6"
             >
               {more && <div className="pb-3 text-center"><Button size="xs" variant="secondary" onClick={() => void loadEarlier()}>Load earlier messages</Button></div>}
               {loadingThread && <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className={`h-12 ${i % 2 ? "ml-auto w-1/2" : "w-2/3"}`} />)}</div>}
@@ -913,9 +943,9 @@ function ChatInner() {
                 const hasFile = m.has_media || ["image", "video", "audio", "document", "sticker"].includes(m.msg_type);
                 return (
                   <div key={m.id}>
-                    {sep && <div className="sticky top-0 z-10 my-3 text-center"><span className="rounded-full bg-neutral-100/95 px-3 py-1 text-xs font-medium text-ink-muted">{dayLabel(m.created_at)}</span></div>}
+                    {sep && <div className="sticky top-0 z-10 my-3 text-center"><span className="rounded-full bg-white/90 px-3 py-1 text-xs font-medium text-ink-muted ring-1 ring-black/5">{dayLabel(m.created_at)}</span></div>}
                     <div className={`flex ${out ? "justify-end" : "justify-start"} ${groupStart ? "mt-4" : "mt-1.5"}`}>
-                      <div className={`relative max-w-[82%] rounded-[20px] px-3.5 py-2 text-[15.5px] leading-snug sm:max-w-[68%] ${out ? `rounded-br-md ${m.status === "failed" ? "bg-red-50 text-ink ring-1 ring-red-200" : "bg-brand-600 text-white"}` : "rounded-bl-md bg-neutral-200/80 text-ink"}`}>
+                      <div className={`relative max-w-[82%] rounded-[20px] px-3.5 py-2 text-[15.5px] leading-snug sm:max-w-[68%] ${out ? `rounded-br-md ${m.status === "failed" ? "bg-red-50 text-ink ring-1 ring-red-200" : "bg-brand-600 text-white"}` : "rounded-bl-md bg-white text-ink shadow-[0_1px_1px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.06]"}`}>
                         {out && groupStart && m.sent_by_name && <p className={`mb-0.5 text-2xs font-semibold ${m.status === "failed" ? "text-brand-700" : "text-white/75"}`}>{m.sent_by_name}</p>}
                         {m.template_name && <p className={`mb-0.5 text-2xs font-medium uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>Template · {m.template_name}</p>}
                         {hasFile && <div className={m.body ? "mb-1.5" : ""}><Attachment m={m} onOpen={setLightbox} /></div>}
@@ -1058,13 +1088,7 @@ function ChatInner() {
         )}
       </section>
 
-      {lightbox && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4" onClick={() => setLightbox(null)} role="dialog" aria-modal>
-          <button className="absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25" aria-label="Close"><Icon name="x" size={20} /></button>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={lightbox} alt="Picture" className="max-h-full max-w-full rounded-lg" />
-        </div>
-      )}
+      {lightbox && <PhotoViewer url={lightbox} onClose={() => setLightbox(null)} />}
     </div>
   );
 }
