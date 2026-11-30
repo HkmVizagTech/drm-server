@@ -57,6 +57,8 @@
     "test:hidden": "tsx scripts/test-hidden-donors.ts",
     "test:sevawall": "tsx scripts/test-seva-wall.ts",
     "test:sevacatalog": "tsx scripts/test-seva-catalog.ts",
+    "fix:onlinedonations": "tsx scripts/online-donations-seva.ts",
+    "test:onlinedonations": "tsx scripts/test-online-donations-seva.ts",
     "test:teamactivity": "tsx scripts/test-team-activity.ts",
     "test:unmatchedcalls": "tsx scripts/test-unmatched-calls.ts",
     "backfill:sevawallcalls": "tsx scripts/backfill-seva-wall-calls.ts",
