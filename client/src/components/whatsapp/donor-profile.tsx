@@ -7,7 +7,7 @@
 //
 // A number nobody has given from yet says so, rather than showing a page of zeros.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { apiClient } from "@/lib/api";
 import { currency, shortDate } from "@/lib/format";
@@ -49,7 +49,20 @@ export function WhatsAppDonorProfile({
 }
 
 /** The same profile for anyone: `url` is whichever endpoint answers with the donor's profile. */
-export function DonorProfileDialog({ url, name, phone, onClose }: { url: string; name: string; phone: string; onClose: () => void }) {
+export function DonorProfileDialog({
+  url,
+  name,
+  phone,
+  onClose,
+  top,
+}: {
+  url: string;
+  name: string;
+  phone: string;
+  onClose: () => void;
+  /** Anything to show first, under the name - Sankalpam puts the donor's gotram and special days here. */
+  top?: ReactNode;
+}) {
   const [data, setData] = useState<DonorProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [allOpen, setAllOpen] = useState(false);
@@ -93,6 +106,8 @@ export function DonorProfileDialog({ url, name, phone, onClose }: { url: string;
             </Link>
           )}
         </div>
+
+        {top}
 
         {error && <Alert tone="danger">{error}</Alert>}
         {!data && !error && (

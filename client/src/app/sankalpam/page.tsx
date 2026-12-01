@@ -62,9 +62,7 @@ const key = (o: { date_id: string; year: number }) => `${o.date_id}:${o.year}`;
 export default function SankalpamPage() {
   return (
     <Suspense fallback={null}>
-      <DonorProfileProvider>
-        <Sankalpam />
-      </DonorProfileProvider>
+      <Sankalpam />
     </Suspense>
   );
 }
@@ -109,6 +107,7 @@ function Sankalpam() {
   }, [version]);
 
   return (
+    <DonorProfileProvider onEdit={setEditing}>
     <div>
       <PageHeader
         eyebrow="Seva"
@@ -177,6 +176,7 @@ function Sankalpam() {
         />
       )}
     </div>
+    </DonorProfileProvider>
   );
 }
 
