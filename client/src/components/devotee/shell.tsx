@@ -86,6 +86,17 @@ function Chrome({ children }: { children: ReactNode }) {
             })}
           </nav>
           <div className="flex items-center gap-2">
+          {/* A devotee the admin made admin of a branch: the way over to the branch panel. */}
+          {user?.manages_branch && (
+            <Link
+              href="/devotee-team"
+              aria-label="Branch admin panel"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-700 sm:px-3.5"
+            >
+              <Icon name="shield" size={17} />
+              <span className="hidden sm:inline">Admin panel</span>
+            </Link>
+          )}
           {/* On a laptop: "Phone ready" when the devotee's phone is on its Laptop dialer screen. */}
           <DialerChip />
           <button

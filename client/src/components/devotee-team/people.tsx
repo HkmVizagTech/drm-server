@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { number } from "@/lib/format";
-import type { Branch, BranchAdmin, TeamDevotee } from "@/lib/devotee-team";
+import type { Branch, BranchAdmin, DevoteeAdmin, TeamDevotee } from "@/lib/devotee-team";
 import { toast } from "@/components/toast";
 import { Alert, Avatar, Badge, Button, Card, EmptyState, Field, Input, Modal, SearchInput, Select, TableShell, Tbody, Td, Th, Thead, Toggle } from "@/components/ui";
 import { LoadingRows, branchName } from "./views";
@@ -15,7 +15,22 @@ type Branches = { code: string; name: string }[];
 
 /* ---------------------------------------------------------------------------- devotees */
 
-export function DevoteesView({ branch, branches, isAdmin, showBranch }: { branch: string; branches: Branches; isAdmin: boolean; showBranch: boolean }) {
+export function DevoteesView({
+  branch,
+  branches,
+  isAdmin,
+  showBranch,
+  locked,
+  allBranches,
+}: {
+  branch: string;
+  branches: Branches;
+  isAdmin: boolean;
+  showBranch: boolean;
+  /** A branch admin: held to one branch, but may transfer a devotee out to any other. */
+  locked: boolean;
+  allBranches: Branches;
+}) {
   const [rows, setRows] = useState<TeamDevotee[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -86,6 +101,13 @@ export function DevoteesView({ branch, branches, isAdmin, showBranch }: { branch
                       <div className="min-w-0">
                         <p className="font-medium text-ink">{d.name}</p>
                         {d.code && <p className="text-xs text-ink-muted">{d.code}</p>}
+                        {d.manages_branch && (
+                          <p className="mt-0.5">
+                            <Badge tone="info" icon="shield">
+                              Admin of {branchName(branches, d.manages_branch)}
+                            </Badge>
+                          </p>
+                        )}
                       </div>
                     </div>
                   </Td>
@@ -130,6 +152,8 @@ export function DevoteesView({ branch, branches, isAdmin, showBranch }: { branch
           branches={branches}
           defaultBranch={branch !== "all" ? branch : branches[0]?.code ?? "vizag"}
           isAdmin={isAdmin}
+          locked={locked}
+          allBranches={allBranches}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -146,6 +170,8 @@ function DevoteeDialog({
   branches,
   defaultBranch,
   isAdmin,
+  locked,
+  allBranches,
   onClose,
   onSaved,
 }: {
@@ -153,6 +179,8 @@ function DevoteeDialog({
   branches: Branches;
   defaultBranch: string;
   isAdmin: boolean;
+  locked: boolean;
+  allBranches: Branches;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -160,6 +188,8 @@ function DevoteeDialog({
   const [phone, setPhone] = useState(devotee?.phone ?? "");
   const [code, setCode] = useState(devotee?.code ?? "");
   const [branch, setBranch] = useState(devotee?.branch ?? defaultBranch);
+  // "": not an admin. Otherwise the branch this devotee runs.
+  const [manages, setManages] = useState(devotee?.manages_branch ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -169,7 +199,7 @@ function DevoteeDialog({
     if (!devotee && !/^[6-9]\d{9}$/.test(phone.replace(/\D/g, "").slice(-10))) return setError("Enter a 10-digit WhatsApp number.");
     setBusy(true);
     try {
-      if (devotee) await apiClient.patch(`/api/devotee-team/devotees/${devotee.id}`, { name, code, ...(isAdmin ? { branch } : {}) });
+      if (devotee) await apiClient.patch(`/api/devotee-team/devotees/${devotee.id}`, { name, code, ...(isAdmin ? { branch, manages_branch: manages || null } : locked ? { branch } : {}) });
       else await apiClient.post("/api/devotee-team/devotees", { name, phone, code, branch });
       toast(devotee ? "Saved" : `${name.trim()} added`);
       await onSaved();
@@ -211,9 +241,18 @@ function DevoteeDialog({
           />
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Branch" required>
-            {isAdmin ? (
-              <Select value={branch} onChange={setBranch} options={branches.map((b) => ({ value: b.code, label: b.name }))} ariaLabel="Branch" />
+          <Field
+            label={locked && devotee ? "Branch (transfer to)" : "Branch"}
+            required
+            hint={locked && devotee && branch !== devotee.branch ? "They will move to this branch and leave yours. You will no longer see them." : undefined}
+          >
+            {isAdmin || (locked && devotee) ? (
+              <Select
+                value={branch}
+                onChange={setBranch}
+                options={(isAdmin ? branches : allBranches).map((b) => ({ value: b.code, label: b.name }))}
+                ariaLabel="Branch"
+              />
             ) : (
               <p className="flex h-11 items-center rounded-control bg-neutral-100 px-3 text-[15px] text-ink-soft">{branchName(branches, branch)}</p>
             )}
@@ -222,6 +261,19 @@ function DevoteeDialog({
             <Input id="dv-code" value={code} onChange={(e) => setCode(e.target.value)} />
           </Field>
         </div>
+        {isAdmin && devotee && (
+          <Field
+            label="Branch admin"
+            hint="Makes this devotee the admin of a branch. They keep their devotee app and also get the Admin panel for that branch, and only that branch."
+          >
+            <Select
+              value={manages}
+              onChange={setManages}
+              ariaLabel="Branch admin of"
+              options={[{ value: "", label: "Not an admin" }, ...branches.map((b) => ({ value: b.code, label: `Admin of ${b.name}` }))]}
+            />
+          </Field>
+        )}
       </div>
     </Modal>
   );
@@ -230,13 +282,16 @@ function DevoteeDialog({
 /* ---------------------------------------------------------------------------- branch admins (admin only) */
 
 export function AdminsView({ branches }: { branches: Branches }) {
-  const [rows, setRows] = useState<BranchAdmin[] | null>(null);
+  const [people, setPeople] = useState<DevoteeAdmin[] | null>(null);
+  const [legacy, setLegacy] = useState<BranchAdmin[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setRows((await apiClient.get<{ admins: BranchAdmin[] }>("/api/devotee-team/branch-admins")).admins);
+      const r = await apiClient.get<{ admins: BranchAdmin[]; devotee_admins: DevoteeAdmin[] }>("/api/devotee-team/branch-admins");
+      setPeople(r.devotee_admins);
+      setLegacy(r.admins);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load.");
@@ -246,12 +301,22 @@ export function AdminsView({ branches }: { branches: Branches }) {
     void load();
   }, [load]);
 
-  async function setActive(a: BranchAdmin, on: boolean) {
-    setRows((xs) => xs && xs.map((x) => (x.id === a.id ? { ...x, active: on } : x)));
+  async function remove(a: DevoteeAdmin) {
+    try {
+      await apiClient.patch(`/api/devotee-team/devotees/${a.id}`, { manages_branch: null });
+      toast(`${a.name} is no longer a branch admin`);
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not save.");
+    }
+  }
+
+  async function setLegacyActive(a: BranchAdmin, on: boolean) {
+    setLegacy((xs) => xs.map((x) => (x.id === a.id ? { ...x, active: on } : x)));
     try {
       await apiClient.patch(`/api/devotee-team/branch-admins/${a.id}`, { active: on });
     } catch (e) {
-      setRows((xs) => xs && xs.map((x) => (x.id === a.id ? { ...x, active: !on } : x)));
+      setLegacy((xs) => xs.map((x) => (x.id === a.id ? { ...x, active: !on } : x)));
       toast(e instanceof Error ? e.message : "Could not save.");
     }
   }
@@ -259,7 +324,10 @@ export function AdminsView({ branches }: { branches: Branches }) {
   return (
     <div className="space-y-3">
       {error && <Alert tone="danger">{error}</Alert>}
-      <p className="text-[13px] text-ink-muted">A branch admin signs in with an e-mail and password and sees only their own branch’s devotees.</p>
+      <p className="text-[13px] text-ink-muted">
+        A branch admin signs in with their WhatsApp number, like every devotee. They keep their devotee app and also get the Admin panel for their branch, and only that branch.
+        You can also make any devotee an admin from the Devotees tab.
+      </p>
       <div className="flex justify-end">
         <Button icon="userPlus" onClick={() => setAdding(true)}>
           Add branch admin
@@ -269,32 +337,58 @@ export function AdminsView({ branches }: { branches: Branches }) {
         <TableShell>
           <Thead>
             <Th>Name</Th>
-            <Th>E-mail</Th>
-            <Th>Branch</Th>
-            <Th align="right">Active</Th>
+            <Th>Signs in with</Th>
+            <Th>Admin of</Th>
+            <Th>{""}</Th>
           </Thead>
           <Tbody>
-            {!rows ? (
+            {!people ? (
               <LoadingRows rows={3} cols={4} />
-            ) : rows.length === 0 ? (
+            ) : people.length === 0 && legacy.length === 0 ? (
               <tr>
                 <Td colSpan={4}>
-                  <EmptyState icon="shield" title="No branch admins yet" message="Add one for Kakinada and one for Rajahmundry." />
+                  <EmptyState icon="shield" title="No branch admins yet" message="Add one for Kakinada and one for Rajahmundry, with their WhatsApp number." />
                 </Td>
               </tr>
             ) : (
-              rows.map((a) => (
-                <tr key={a.id} className={a.active ? "" : "opacity-60"}>
-                  <Td className="font-medium text-ink">{a.name}</Td>
-                  <Td>{a.email}</Td>
-                  <Td>
-                    <Badge tone="brand">{branchName(branches, a.branch)}</Badge>
-                  </Td>
-                  <Td align="right">
-                    <Toggle on={a.active} onChange={(on) => void setActive(a, on)} label={`${a.name} active`} />
-                  </Td>
-                </tr>
-              ))
+              <>
+                {people.map((a) => (
+                  <tr key={a.id} className={a.active ? "" : "opacity-60"}>
+                    <Td>
+                      <div className="flex items-center gap-2.5">
+                        <Avatar name={a.name} size="sm" />
+                        <p className="font-medium text-ink">{a.name}</p>
+                      </div>
+                    </Td>
+                    <Td className="tabular-nums">WhatsApp · {a.phone}</Td>
+                    <Td>
+                      <Badge tone="brand">{branchName(branches, a.manages_branch)}</Badge>
+                    </Td>
+                    <Td align="right">
+                      <button type="button" onClick={() => void remove(a)} className="text-[13px] font-semibold text-danger hover:underline">
+                        Remove admin
+                      </button>
+                    </Td>
+                  </tr>
+                ))}
+                {legacy.map((a) => (
+                  <tr key={a.id} className={a.active ? "" : "opacity-60"}>
+                    <Td>
+                      <div className="flex items-center gap-2.5">
+                        <Avatar name={a.name} size="sm" />
+                        <p className="font-medium text-ink">{a.name}</p>
+                      </div>
+                    </Td>
+                    <Td>E-mail · {a.email}</Td>
+                    <Td>
+                      <Badge tone="brand">{branchName(branches, a.branch)}</Badge>
+                    </Td>
+                    <Td align="right">
+                      <Toggle on={a.active} onChange={(on) => void setLegacyActive(a, on)} label={`${a.name} active`} />
+                    </Td>
+                  </tr>
+                ))}
+              </>
             )}
           </Tbody>
         </TableShell>
@@ -315,18 +409,19 @@ export function AdminsView({ branches }: { branches: Branches }) {
 
 function AddAdminDialog({ branches, onClose, onSaved }: { branches: Branches; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [phone, setPhone] = useState("");
   const [branch, setBranch] = useState(branches.find((b) => b.code !== "vizag")?.code ?? branches[0]?.code ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function save() {
     setError(null);
+    if (!name.trim()) return setError("Enter a name.");
+    if (!/^[6-9]\d{9}$/.test(phone.replace(/\D/g, "").slice(-10))) return setError("Enter a 10-digit WhatsApp number.");
     setBusy(true);
     try {
-      await apiClient.post("/api/devotee-team/branch-admins", { name, email, password, branch });
-      toast(`${name.trim()} added`);
+      const r = await apiClient.post<{ existing?: boolean }>("/api/devotee-team/branch-admins", { name, phone, branch });
+      toast(r.existing ? `${name.trim()} is now a branch admin` : `${name.trim()} added`);
       await onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save. Try again.");
@@ -354,13 +449,10 @@ function AddAdminDialog({ branches, onClose, onSaved }: { branches: Branches; on
         <Field label="Name" htmlFor="ba-name" required>
           <Input id="ba-name" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="E-mail ID" htmlFor="ba-email" required>
-          <Input id="ba-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Field label="WhatsApp number" htmlFor="ba-phone" required hint="They sign in with a code sent to this number. If it is already on the devotee list, they become an admin of the branch you pick.">
+          <Input id="ba-phone" value={phone} inputMode="tel" className="tabular-nums" placeholder="10-digit number" onChange={(e) => setPhone(e.target.value.replace(/[^\d+\s]/g, ""))} />
         </Field>
-        <Field label="Password" htmlFor="ba-pass" required hint="At least 8 characters. Share it with them privately.">
-          <Input id="ba-pass" type="text" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </Field>
-        <Field label="Branch" required>
+        <Field label="Admin of branch" required>
           <Select value={branch} onChange={setBranch} options={branches.map((b) => ({ value: b.code, label: b.name }))} ariaLabel="Branch" />
         </Field>
       </div>

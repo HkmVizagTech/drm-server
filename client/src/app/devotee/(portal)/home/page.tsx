@@ -93,6 +93,18 @@ export default function DevoteeHomePage() {
         </div>
       </div>
 
+      {user?.manages_branch && (
+        <Link href="/devotee-team" className="flex items-center gap-3 rounded-card border border-brand-200 bg-brand-50 px-4 py-3 transition-colors hover:bg-brand-100/60">
+          <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-brand-600 text-white">
+            <Icon name="shield" size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold text-ink">Branch admin panel</span>
+            <span className="block text-[13px] text-ink-muted">See your branch&rsquo;s devotees, check-ins and what they collected.</span>
+          </span>
+          <Icon name="chevronRight" size={16} className="flex-none text-ink-faint" />
+        </Link>
+      )}
       <VisitCard />
       <ReminderCard />
       <CallRecordingCard />

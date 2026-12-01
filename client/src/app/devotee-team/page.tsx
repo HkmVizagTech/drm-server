@@ -28,6 +28,8 @@ export default function DevoteeTeamPage() {
   const isAdmin = user?.role === "admin";
   const [branches, setBranches] = useState<Branch[]>([]);
   const [locked, setLocked] = useState(false);
+  // Every branch, by name: a branch admin sees only their own branch's settings but may transfer a devotee to any.
+  const [allBranches, setAllBranches] = useState<Branch[]>([]);
   const [branch, setBranch] = useState("all");
   const [preset, setPreset] = useState<Preset>("today");
   const [tab, setTab] = useState<Tab>("overview");
@@ -35,10 +37,11 @@ export default function DevoteeTeamPage() {
 
   useEffect(() => {
     apiClient
-      .get<{ branches: Branch[]; locked: boolean }>("/api/devotee-team/branches")
+      .get<{ branches: Branch[]; locked: boolean; all_branches?: Branch[] }>("/api/devotee-team/branches")
       .then((r) => {
         setBranches(r.branches);
         setLocked(r.locked);
+        setAllBranches(r.all_branches ?? r.branches);
         if (r.locked && r.branches[0]) setBranch(r.branches[0].code);
       })
       .catch(() => undefined);
@@ -59,7 +62,7 @@ export default function DevoteeTeamPage() {
     <div>
       <PageHeader
         eyebrow="Devotees"
-        title={locked && branchLabel ? `${branchLabel} devotees` : "Devotee team"}
+        title={locked ? `Hare Krishna, ${user?.name ?? ""}`.trim().replace(/,$/, "") : "Devotee team"}
         subtitle="Who is out today, where they checked in, who they met and what they collected."
       />
 
@@ -114,7 +117,7 @@ export default function DevoteeTeamPage() {
           onClearDevotee={() => setDevotee({ id: "", name: "" })}
         />
       )}
-      {tab === "devotees" && <DevoteesView branch={branch} branches={branches} isAdmin={!!isAdmin} showBranch={showBranch} />}
+      {tab === "devotees" && <DevoteesView branch={branch} branches={branches} isAdmin={!!isAdmin} showBranch={showBranch} locked={locked} allBranches={allBranches} />}
       {tab === "admins" && isAdmin && <AdminsView branches={branches} />}
       {tab === "branches" && isAdmin && <BranchesView branches={branches} onChanged={setBranches} />}
     </div>

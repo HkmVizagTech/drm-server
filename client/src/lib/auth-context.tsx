@@ -12,6 +12,8 @@ interface User {
   name: string;
   email: string;
   role: string;
+  /** A devotee the admin made admin of a branch: the branch they run (they also keep the devotee app). */
+  manages_branch?: string | null;
 }
 
 interface AuthContextType {

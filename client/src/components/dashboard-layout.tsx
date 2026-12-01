@@ -84,6 +84,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   const isPrinter = user?.role === "brick_printer";
   const isDevotee = user?.role === "devotee";
   const isBranchAdmin = user?.role === "branch_admin";
+  // A devotee the admin made admin of a branch: the devotee app as always, plus the branch screen.
+  const devoteeAdmin = isDevotee && !!user?.manages_branch && pathname.startsWith("/devotee-team");
 
   // Not signed in (never, or the login ran out): go to the sign-in page rather
   // than showing a screen whose every request is refused.
@@ -100,8 +102,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
   // A devotee has their own app: their leads, follow-ups and Add record.
   useEffect(() => {
-    if (isDevotee) router.replace("/devotee/home");
-  }, [isDevotee, router]);
+    if (isDevotee && !devoteeAdmin) router.replace("/devotee/home");
+  }, [isDevotee, devoteeAdmin, router]);
 
   // A branch admin has one screen: their branch's devotees.
   useEffect(() => {
@@ -127,6 +129,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     };
   }, [open]);
 
+  if (devoteeAdmin) return <BranchShell>{children}</BranchShell>;
   if (isPrinter || isDevotee || !ready || !user) return null;
 
   // A branch admin gets a bare shell: no calling alerts, no search - those poll things they are refused.

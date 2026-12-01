@@ -3,6 +3,7 @@
 // What a branch admin sees around the devotee screen: the temple's mark, their name, and Sign out. No
 // sidebar and none of the admin polling - their account is refused those endpoints.
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { Icon } from "@/components/icons";
@@ -22,6 +23,17 @@ export function BranchShell({ children }: { children: ReactNode }) {
               <p className="truncate text-xs text-ink-muted">{user?.name}</p>
             </div>
           </div>
+          <div className="flex items-center gap-2">
+          {/* A devotee who also runs a branch moves between the two panels. */}
+          {user?.role === "devotee" && (
+            <Link
+              href="/devotee/home"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-3 text-sm font-medium text-white transition-colors hover:bg-brand-700"
+            >
+              <Icon name="home" size={16} />
+              My devotee app
+            </Link>
+          )}
           <button
             type="button"
             onClick={logout}
@@ -31,6 +43,7 @@ export function BranchShell({ children }: { children: ReactNode }) {
             <Icon name="logout" size={17} />
             <span className="hidden sm:inline">Sign out</span>
           </button>
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-[1400px] px-4 pb-16 pt-5 sm:px-6 sm:pt-6">{children}</main>

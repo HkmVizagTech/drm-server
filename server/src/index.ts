@@ -192,7 +192,7 @@ app.use('/api', confineRole('brick_printer', ['/seva-wall', '/auth/me', '/auth/c
 // in the app, so it can save calls with their leads. (Signing in is public: see devoteeAuth.)
 // The app's background requests carry the phone's key, not a login, and phoneApp.ts sends a
 // devotee's phone to their own private call log.
-app.use('/api', confineRole('devotee', ['/seva-wall/devotee-record', '/seva-wall/mine', '/devotee', '/app/devices', '/app/dialer', '/app/dial', '/app/dial-next', '/seva-catalog', '/auth/me']));
+app.use('/api', confineRole('devotee', ['/seva-wall/devotee-record', '/seva-wall/mine', '/devotee', '/devotee-team', '/app/devices', '/app/dialer', '/app/dial', '/app/dial-next', '/seva-catalog', '/auth/me']));
 // A branch admin sees their own branch's devotees and nothing else in DRM.
 app.use('/api', confineRole('branch_admin', ['/devotee-team', '/auth/me', '/auth/change-password']));
 app.use('/api/auth', authRoutes);

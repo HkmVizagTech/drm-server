@@ -77,8 +77,20 @@ export interface TeamDevotee {
   branch: string;
   active: boolean;
   has_signed_in: boolean;
+  /** The branch this devotee is admin of, if the admin made them one. */
+  manages_branch?: string | null;
   leads: number;
   checked_in: boolean;
+}
+
+/** A devotee the admin made admin of a branch: signs in with their WhatsApp number. */
+export interface DevoteeAdmin {
+  id: string;
+  name: string;
+  phone: string;
+  branch: string;
+  manages_branch: string;
+  active: boolean;
 }
 
 export interface BranchAdmin {

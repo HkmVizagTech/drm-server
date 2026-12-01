@@ -3518,6 +3518,9 @@ ON CONFLICT (code) DO NOTHING;
 
 ALTER TABLE devotees ADD COLUMN IF NOT EXISTS branch VARCHAR(20) NOT NULL DEFAULT 'vizag' REFERENCES branches(code);
 CREATE INDEX IF NOT EXISTS idx_devotees_branch ON devotees (branch);
+-- A devotee the admin has made the admin of a branch: they keep their devotee app and also get the
+-- Devotee team screen for that branch (and only that branch).
+ALTER TABLE devotees ADD COLUMN IF NOT EXISTS manages_branch VARCHAR(20) REFERENCES branches(code);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS branch VARCHAR(20) REFERENCES branches(code);
 
 CREATE TABLE IF NOT EXISTS devotee_visits (

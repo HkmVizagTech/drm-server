@@ -195,7 +195,9 @@ router.get('/me', authenticate, async (req, res) => {
   try {
     const extra = (await hasUserColumn('active')) ? ', active' : '';
     const result = await pool.query(
-      `SELECT id, name, email, role${extra} FROM users WHERE id = $1`,
+      `SELECT id, name, email, role${extra},
+              (SELECT d.manages_branch FROM devotees d WHERE d.user_id = users.id AND d.active) AS manages_branch
+         FROM users WHERE id = $1`,
       [req.user!.userId]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'User not found' });

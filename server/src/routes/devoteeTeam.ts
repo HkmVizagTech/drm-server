@@ -11,6 +11,9 @@
 //
 // A branch admin is held to their own branch here, whatever the screen asks for: the branch is read
 // from their account, never from the request. An admin may ask for one branch or for all.
+//
+// Three kinds of people reach this: the admin, a branch admin (a login of their own), and a devotee the
+// admin has made admin of a branch (devotees.manages_branch) - who keep their devotee app as well.
 
 import bcrypt from 'bcryptjs';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -23,26 +26,39 @@ const TZ = `'${APP_TIMEZONE}'`;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-router.use(authenticate, authorize('admin', 'branch_admin'));
+router.use(authenticate);
 
 declare module 'express-serve-static-core' {
   interface Request {
     /** The one branch this request is held to; null for an admin looking at all of them. */
     teamBranch?: string | null;
+    /** True when the request is held to one branch (a branch admin, or a devotee who administers one). */
+    teamLocked?: boolean;
   }
 }
 
 /** Work out which branch this request may see, once, before any route runs. */
 router.use(async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (req.user!.role === 'branch_admin') {
+    const role = req.user!.role;
+    if (role === 'branch_admin') {
       const r = await pool.query(`SELECT branch FROM users WHERE id = $1 AND COALESCE(active, true)`, [req.user!.userId]);
       const branch = r.rows[0]?.branch as string | null | undefined;
       if (!branch) return res.status(403).json({ error: 'No branch is set for your account. Ask the temple office.' });
       req.teamBranch = branch;
-    } else {
+      req.teamLocked = true;
+    } else if (role === 'devotee') {
+      const r = await pool.query(`SELECT manages_branch FROM devotees WHERE user_id = $1 AND active`, [req.user!.userId]);
+      const branch = r.rows[0]?.manages_branch as string | null | undefined;
+      if (!branch) return res.status(403).json({ error: 'This part of DRM is for the temple team.' });
+      req.teamBranch = branch;
+      req.teamLocked = true;
+    } else if (role === 'admin') {
+      req.teamLocked = false;
       const asked = String(req.query.branch ?? '').trim();
       req.teamBranch = asked && asked !== 'all' ? asked : null;
+    } else {
+      return res.status(403).json({ error: 'This part of DRM is for the temple team.' });
     }
     next();
   } catch (err) {
@@ -88,10 +104,13 @@ async function devoteeInScope(req: Request, id: string) {
 router.get('/branches', async (req, res) => {
   try {
     const r = await pool.query(
-      `SELECT code, name, allow_bricks, allow_receipts FROM branches ${req.user!.role === 'branch_admin' ? 'WHERE code = $1' : ''} ORDER BY sort_order`,
-      req.user!.role === 'branch_admin' ? [req.teamBranch] : []
+      `SELECT code, name, allow_bricks, allow_receipts FROM branches ${req.teamLocked ? 'WHERE code = $1' : ''} ORDER BY sort_order`,
+      req.teamLocked ? [req.teamBranch] : []
     );
-    res.json({ branches: r.rows, locked: req.user!.role === 'branch_admin' });
+    // A branch admin sees only their own branch's switches, but may transfer a devotee to any branch, so the
+    // names of all of them come too (names only).
+    const all = await pool.query(`SELECT code, name FROM branches ORDER BY sort_order`);
+    res.json({ branches: r.rows, locked: !!req.teamLocked, all_branches: all.rows });
   } catch (err) {
     fail(res, 'branches', err);
   }
@@ -209,7 +228,7 @@ router.get('/devotees', async (req, res) => {
   try {
     const search = String(req.query.search ?? '').trim();
     const r = await pool.query(
-      `SELECT d.id, d.name, d.phone, d.code, d.email, d.branch, d.active, d.created_at,
+      `SELECT d.id, d.name, d.phone, d.code, d.email, d.branch, d.active, d.manages_branch, d.created_at,
               (d.user_id IS NOT NULL) AS has_signed_in,
               (SELECT COUNT(*)::int FROM devotee_leads l WHERE l.owner_id = d.user_id) AS leads,
               EXISTS (SELECT 1 FROM devotee_visits v WHERE v.devotee_id = d.id AND v.checked_out_at IS NULL) AS checked_in
@@ -267,16 +286,34 @@ router.patch('/devotees/:id', async (req, res) => {
     }
     if (req.body?.code !== undefined) set('code', String(req.body.code).trim().slice(0, 40) || null);
     if (req.body?.active !== undefined) set('active', !!req.body.active);
-    // Only the admin moves a devotee between branches.
-    if (req.body?.branch !== undefined && req.user!.role === 'admin') {
+    // Moving a devotee to another branch: the admin can move anyone; a branch admin can move a devotee out of
+    // their own branch to any other (the devotee is in scope only while they are in the admin's branch, so
+    // this is always "from mine to theirs"). Nobody transfers themselves, and a devotee does not take
+    // admin rights with them to a branch.
+    if (req.body?.branch !== undefined && String(req.body.branch) !== d.branch) {
       const b = await knownBranch(req.body.branch);
       if (!b) return res.status(400).json({ error: 'Unknown branch.' });
+      if (req.teamLocked) {
+        const self = await pool.query(`SELECT 1 FROM devotees WHERE id = $1 AND user_id = $2`, [d.id, req.user!.userId]);
+        if (self.rows.length) return res.status(400).json({ error: 'You cannot transfer yourself. Ask the temple office.' });
+        set('manages_branch', null);
+      }
       set('branch', b);
+    }
+    // Only the admin makes a devotee the admin of a branch (or takes it away).
+    if (req.body?.manages_branch !== undefined && req.user!.role === 'admin') {
+      if (req.body.manages_branch === null || req.body.manages_branch === '') {
+        set('manages_branch', null);
+      } else {
+        const m = await knownBranch(req.body.manages_branch);
+        if (!m) return res.status(400).json({ error: 'Unknown branch.' });
+        set('manages_branch', m);
+      }
     }
     if (!sets.length) return res.status(400).json({ error: 'Nothing to change.' });
     vals.push(d.id);
     const r = await pool.query(
-      `UPDATE devotees SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${vals.length} RETURNING id, name, phone, code, email, branch, active`,
+      `UPDATE devotees SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${vals.length} RETURNING id, name, phone, code, email, branch, active, manages_branch`,
       vals
     );
     res.json({ devotee: r.rows[0] });
@@ -293,7 +330,11 @@ router.get('/branch-admins', authorize('admin'), async (_req, res) => {
       `SELECT id, name, email, branch, COALESCE(active, true) AS active, created_at
          FROM users WHERE role = 'branch_admin' ORDER BY branch, name`
     );
-    res.json({ admins: r.rows });
+    // Admins who sign in with their WhatsApp number: devotees the admin made admin of a branch.
+    const d = await pool.query(
+      `SELECT id, name, phone, branch, manages_branch, active FROM devotees WHERE manages_branch IS NOT NULL ORDER BY manages_branch, name`
+    );
+    res.json({ admins: r.rows, devotee_admins: d.rows });
   } catch (err) {
     fail(res, 'branch-admins', err);
   }
@@ -301,6 +342,33 @@ router.get('/branch-admins', authorize('admin'), async (_req, res) => {
 
 router.post('/branch-admins', authorize('admin'), async (req, res) => {
   try {
+    // The usual way: a name and a WhatsApp number. They sign in with a code sent there, like every devotee,
+    // and get the branch panel as well as the devotee app. (A number already on the devotee list is
+    // promoted; a new one is added to the branch.)
+    if (req.body?.phone !== undefined) {
+      const pname = String(req.body?.name ?? '').trim();
+      const phone = phoneOf(req.body?.phone);
+      const pbranch = await knownBranch(req.body?.branch);
+      if (!pname) return res.status(400).json({ error: 'Enter a name.' });
+      if (!/^[6-9]\d{9}$/.test(phone)) return res.status(400).json({ error: 'Enter a 10-digit WhatsApp number.' });
+      if (!pbranch) return res.status(400).json({ error: 'Pick the branch.' });
+      const had = await pool.query(`SELECT id FROM devotees WHERE phone = $1`, [phone]);
+      if (had.rows.length) {
+        const u = await pool.query(
+          `UPDATE devotees SET manages_branch = $2, active = TRUE, updated_at = NOW() WHERE id = $1
+           RETURNING id, name, phone, branch, manages_branch, active`,
+          [had.rows[0].id, pbranch]
+        );
+        return res.json({ admin: u.rows[0], existing: true });
+      }
+      const c = await pool.query(
+        `INSERT INTO devotees (name, phone, branch, manages_branch) VALUES ($1, $2, $3, $3)
+         RETURNING id, name, phone, branch, manages_branch, active`,
+        [pname.slice(0, 160), phone, pbranch]
+      );
+      return res.status(201).json({ admin: c.rows[0], existing: false });
+    }
+
     const name = String(req.body?.name ?? '').trim();
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const password = String(req.body?.password ?? '');
