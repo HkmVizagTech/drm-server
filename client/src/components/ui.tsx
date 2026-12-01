@@ -1168,7 +1168,7 @@ export function Tabs({
   }
 
   return (
-    <div role="tablist" className={`flex gap-1 overflow-x-auto border-b border-line-soft ${className}`}>
+    <div role="tablist" className={`flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line-soft pb-px ${className}`}>
       {items.map((t) => {
         const on = t.key === value;
         return (

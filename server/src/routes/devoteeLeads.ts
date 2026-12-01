@@ -32,6 +32,7 @@ import { authenticate } from '../middleware/auth';
 import { APP_TIMEZONE } from '../bootTimezone';
 import { STATUSES, logActivity, parseActivity, parseLead } from '../services/devoteeLeads';
 import { atTemple, readLeadFile } from '../services/devoteeImport';
+import { featuresFor, requireFeature } from '../services/branchFeatures';
 import { pushPublicKey, removeSubscription, saveSubscription } from '../services/webPush';
 import { deleteRecordingsForLead } from '../services/devoteeCalls';
 import * as storage from '../services/storage';
@@ -84,6 +85,8 @@ async function devoteeOnly(req: Request, res: Response, next: NextFunction) {
 }
 
 router.use(authenticate, devoteeOnly);
+// Raising receipts is switched on per branch (Devotee team > Branches).
+router.use('/receipts', requireFeature('receipts'));
 
 /** One place for the 500: the devotee sees a plain sentence, the log gets the detail. */
 const handle =
@@ -107,8 +110,9 @@ async function duplicateOf(owner: string, phone: string) {
 
 router.get(
   '/config',
-  handle('config', async (_req, res) => {
+  handle('config', async (_req, res, owner) => {
     res.json({
+      features: await featuresFor(owner),
       maps_key: process.env.GOOGLE_MAPS_API_KEY?.trim() || null,
       map_id: process.env.GOOGLE_MAPS_MAP_ID?.trim() || null,
       push_key: pushPublicKey(),

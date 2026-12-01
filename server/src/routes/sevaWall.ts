@@ -57,6 +57,7 @@ import { notify } from '../services/notifications';
 import { upsertLead, logCallForLead } from './crm';
 import { fetchDonorSnapshot, isSiteConfigured, type SiteKey } from '../services/hkmvClient';
 import { upsertDonorSnapshot } from '../services/hkmvSync';
+import { requireFeature } from '../services/branchFeatures';
 import type { UserRole } from '../types';
 
 const router = Router();
@@ -595,7 +596,7 @@ router.post('/', allow(...MANAGE), async (req, res) => {
 // A devotee adds a brick record: the honoree's name (what is printed) and the donation receipt
 // number are both required - the receipt is what ties the record to a real donation. Everything
 // else is checked as for any added record, and it joins the same list for the team.
-router.post('/devotee-record', allow('devotee'), async (req, res) => {
+router.post('/devotee-record', allow('devotee'), requireFeature('bricks'), async (req, res) => {
   const b = req.body ?? {};
   if (!String(b.honoree_name ?? '').trim()) {
     return res.status(400).json({ error: "Enter the honoree's name - the name to print on the brick." });
@@ -624,7 +625,7 @@ router.post('/devotee-record', allow('devotee'), async (req, res) => {
 // A devotee's own records: only what they added, with where each stands and, once the brick is printed
 // and its picture is added, the picture (to preview, and to send to the donor on WhatsApp). Nobody
 // else's records are reachable from here.
-router.get('/mine', allow('devotee'), async (req, res) => {
+router.get('/mine', allow('devotee'), requireFeature('bricks'), async (req, res) => {
   try {
     const r = await pool.query(
       `SELECT i.id AS ref, i.donor_name, i.honoree_name, i.phone, i.amount::float8 AS amount, i.receipt_number,

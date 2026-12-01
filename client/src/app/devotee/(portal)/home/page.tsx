@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useDevotee } from "@/lib/devotee-context";
 import { currency, relativeDate } from "@/lib/format";
 import { LEADS_CHANGED, STATUS, STATUS_ORDER, tileMoney, type DevoteeLead, type LeadActivity, type LeadStatus } from "@/lib/devotee";
 import { Alert, Card, EmptyState, LinkButton, Skeleton, StatTile } from "@/components/ui";
@@ -14,6 +15,7 @@ import { Icon } from "@/components/icons";
 import { LeadRow } from "@/components/devotee/lead-bits";
 import { LogFollowUpDialog } from "@/components/devotee/log-follow-up";
 import { ReminderCard } from "@/components/devotee/reminder-card";
+import { VisitCard } from "@/components/devotee/visit-card";
 import { CallRecordingCard } from "@/components/devotee/phone-recording";
 import { useInApp } from "@/lib/phone-app";
 
@@ -40,6 +42,9 @@ function greeting(): string {
 
 export default function DevoteeHomePage() {
   const { user } = useAuth();
+  const { config } = useDevotee();
+  const showBricks = config?.features?.bricks !== false;
+  const showReceipts = config?.features?.receipts !== false;
   const [s, setS] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [logging, setLogging] = useState<DevoteeLead | null>(null);
@@ -75,15 +80,20 @@ export default function DevoteeHomePage() {
           <LinkButton href="/devotee/leads/new" variant="primary" icon="userPlus" className="col-span-2 justify-center sm:order-last">
             Add lead
           </LinkButton>
-          <LinkButton href="/seva-wall/devotee" variant="secondary" icon="box" className="justify-center">
-            Brick record
-          </LinkButton>
-          <LinkButton href="/devotee/receipts" variant="secondary" icon="receipt" className="justify-center">
-            Receipts
-          </LinkButton>
+          {showBricks && (
+            <LinkButton href="/seva-wall/devotee" variant="secondary" icon="box" className={`justify-center ${showReceipts ? "" : "col-span-2"}`}>
+              Brick record
+            </LinkButton>
+          )}
+          {showReceipts && (
+            <LinkButton href="/devotee/receipts" variant="secondary" icon="receipt" className={`justify-center ${showBricks ? "" : "col-span-2"}`}>
+              Receipts
+            </LinkButton>
+          )}
         </div>
       </div>
 
+      <VisitCard />
       <ReminderCard />
       <CallRecordingCard />
       {app && (

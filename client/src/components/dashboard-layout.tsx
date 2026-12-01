@@ -36,6 +36,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { DialerChip, PhoneDialerBridge } from "./phone-dialer-bridge";
 import { IncomingCalls } from "./incoming-call";
 import { MobileTabs } from "./mobile-tabs";
+import { BranchShell } from "./branch-shell";
 
 function Breadcrumb() {
   const pathname = usePathname();
@@ -82,6 +83,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   const { user, ready } = useAuth();
   const isPrinter = user?.role === "brick_printer";
   const isDevotee = user?.role === "devotee";
+  const isBranchAdmin = user?.role === "branch_admin";
 
   // Not signed in (never, or the login ran out): go to the sign-in page rather
   // than showing a screen whose every request is refused.
@@ -100,6 +102,11 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isDevotee) router.replace("/devotee/home");
   }, [isDevotee, router]);
+
+  // A branch admin has one screen: their branch's devotees.
+  useEffect(() => {
+    if (isBranchAdmin && !pathname.startsWith("/devotee-team")) router.replace("/devotee-team");
+  }, [isBranchAdmin, pathname, router]);
 
   // Close on navigation. Without this, tapping a link on a phone leaves the
   // drawer covering the page you just asked for.
@@ -121,6 +128,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   }, [open]);
 
   if (isPrinter || isDevotee || !ready || !user) return null;
+
+  // A branch admin gets a bare shell: no calling alerts, no search - those poll things they are refused.
+  if (isBranchAdmin) return <BranchShell>{children}</BranchShell>;
 
   return (
     // One provider around the whole shell: the bell, the nav count and the

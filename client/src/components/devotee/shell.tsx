@@ -47,8 +47,11 @@ function DueBadge({ n }: { n: number }) {
 
 function Chrome({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
-  const { dueCount } = useDevotee();
+  const { dueCount, config } = useDevotee();
   const path = usePathname() ?? "";
+  // Brick records and receipts are switched on per branch by the admin; a branch without them has no tab.
+  const f = config?.features;
+  const tabs = TABS.filter((t) => !(t.href === "/devotee/receipts" && f?.receipts === false) && !(t.href === "/seva-wall/devotee" && f?.bricks === false));
 
   return (
     <div className="min-h-screen bg-page text-ink">
@@ -62,7 +65,7 @@ function Chrome({ children }: { children: ReactNode }) {
             </div>
           </Link>
           <nav aria-label="Devotee" className="hidden items-center gap-1 md:flex">
-            {TABS.map((t) => {
+            {tabs.map((t) => {
               const on = isOn(path, t);
               return (
                 <Link
@@ -102,9 +105,10 @@ function Chrome({ children }: { children: ReactNode }) {
 
       <nav
         aria-label="Devotee"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line-soft bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid border-t border-line-soft bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+        style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
       >
-        {TABS.map((t) => {
+        {tabs.map((t) => {
           const on = isOn(path, t);
           return (
             <Link

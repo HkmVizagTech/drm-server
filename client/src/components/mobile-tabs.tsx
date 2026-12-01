@@ -25,6 +25,7 @@ const TABS: Record<string, Tab[]> = {
     { href: "/whatsapp", label: "WhatsApp", icon: "message" },
     { href: "/calling/calls", label: "My calls", icon: "phone" },
   ],
+  branch_admin: [{ href: "/devotee-team", label: "Devotees", icon: "users" }],
   other: [
     { href: "/dashboard", label: "Home", icon: "home" },
     { href: "/people", label: "People", icon: "users" },

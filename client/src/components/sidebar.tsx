@@ -130,6 +130,13 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    // Each branch's devotees: who checked in where, who they met, what they collected.
+    heading: "Devotees",
+    icon: "mapPin",
+    roles: ["admin", "branch_admin"],
+    items: [{ href: "/devotee-team", label: "Devotee team", icon: "users", roles: ["admin", "branch_admin"] }],
+  },
+  {
     heading: "Reports",
     icon: "chart",
     roles: ["admin", "accountant"],
@@ -210,7 +217,8 @@ export function useNav() {
   // Hide what this person cannot use. The server refuses it regardless, so this is not the security
   // boundary - it is so a caller's nav is what they need rather than forty links, thirty of which answer 403.
   const role = user?.role ?? "";
-  const may = (roles?: string[]) => !roles || !role || roles.includes(role);
+  // A branch admin sees only what is named for them; everyone else sees what is not closed to them.
+  const may = (roles?: string[]) => (role === "branch_admin" ? !!roles?.includes(role) : !roles || !role || roles.includes(role));
   const app = useInApp();
   const groups = navGroups
     .filter((g) => may(g.roles))

@@ -82,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 export function homeFor(role: string): string {
   if (role === "brick_printer") return "/seva-wall/print";
   if (role === "devotee") return "/devotee/home";
+  if (role === "branch_admin") return "/devotee-team";
   return role === "caller" ? "/calling/start" : "/dashboard";
 }
 

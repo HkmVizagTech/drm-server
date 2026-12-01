@@ -25,6 +25,8 @@ import pool, { verifyTimezone } from './db/pool';
 import authRoutes from './routes/auth';
 import devoteeAuthRoutes from './routes/devoteeAuth';
 import devoteeLeadsRoutes from './routes/devoteeLeads';
+import devoteeVisitsRoutes from './routes/devoteeVisits';
+import devoteeTeamRoutes from './routes/devoteeTeam';
 import receiptLinkRoutes from './routes/receiptLink';
 import peopleRoutes from './routes/people';
 import donationsRoutes from './routes/donations';
@@ -191,10 +193,16 @@ app.use('/api', confineRole('brick_printer', ['/seva-wall', '/auth/me', '/auth/c
 // The app's background requests carry the phone's key, not a login, and phoneApp.ts sends a
 // devotee's phone to their own private call log.
 app.use('/api', confineRole('devotee', ['/seva-wall/devotee-record', '/seva-wall/mine', '/devotee', '/app/devices', '/app/dialer', '/app/dial', '/app/dial-next', '/seva-catalog', '/auth/me']));
+// A branch admin sees their own branch's devotees and nothing else in DRM.
+app.use('/api', confineRole('branch_admin', ['/devotee-team', '/auth/me', '/auth/change-password']));
 app.use('/api/auth', authRoutes);
 app.use('/api/devotee-auth', devoteeAuthRoutes);
+// A devotee's visits: check in where they are, check out with what they did.
+app.use('/api/devotee/visits', devoteeVisitsRoutes);
 // A devotee's own leads and follow-ups. Devotees only; each sees only the leads they added.
 app.use('/api/devotee', devoteeLeadsRoutes);
+// The admin and each branch's admin: who the devotees are, and how their days went.
+app.use('/api/devotee-team', devoteeTeamRoutes);
 // A caller may open People and Donations to look a donor up, and may not
 // change anything there. Enforced here, ahead of the routers, rather than on
 // each handler: a guard you have to remember to add to the next endpoint is a

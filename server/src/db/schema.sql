@@ -3488,3 +3488,58 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_devotee_receipts_txn ON devotee_receipts (
 -- The devotee's own DCC id (the "Id" column of the devotee list), sent to DCC as "Enrolled by" on
 -- receipts they raise in the devotee portal. Null: the temple's default is used.
 ALTER TABLE devotees ADD COLUMN IF NOT EXISTS dcc_id INTEGER;
+
+/* ---------------------------------------------------------------------------
+   BRANCHES AND VISITS.
+
+   The temple works from three places: Vizag, Kakinada and Rajahmundry. Every devotee belongs to
+   one. A 'branch_admin' is a staff login tied to one branch: they see and manage only that
+   branch's devotees, and nothing else in DRM. An 'admin' (no branch) sees all three.
+
+   A visit is a devotee's day in the field: they check in where they are (the phone's location is
+   saved with it) and check out with what they did - how many people they met and what they
+   collected. At most one visit is open for a devotee at a time. */
+CREATE TABLE IF NOT EXISTS branches (
+  code VARCHAR(20) PRIMARY KEY,
+  name VARCHAR(80) NOT NULL,
+  sort_order SMALLINT NOT NULL DEFAULT 0,
+  -- What the branch's devotees may do in the field. Vizag has both; the others start without them and
+  -- the admin switches them on (Devotee team > Branches).
+  allow_bricks BOOLEAN NOT NULL DEFAULT FALSE,
+  allow_receipts BOOLEAN NOT NULL DEFAULT FALSE
+);
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS allow_bricks BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS allow_receipts BOOLEAN NOT NULL DEFAULT FALSE;
+INSERT INTO branches (code, name, sort_order, allow_bricks, allow_receipts) VALUES
+  ('vizag', 'Vizag', 1, TRUE, TRUE),
+  ('kakinada', 'Kakinada', 2, FALSE, FALSE),
+  ('rajahmundry', 'Rajahmundry', 3, FALSE, FALSE)
+ON CONFLICT (code) DO NOTHING;
+
+ALTER TABLE devotees ADD COLUMN IF NOT EXISTS branch VARCHAR(20) NOT NULL DEFAULT 'vizag' REFERENCES branches(code);
+CREATE INDEX IF NOT EXISTS idx_devotees_branch ON devotees (branch);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS branch VARCHAR(20) REFERENCES branches(code);
+
+CREATE TABLE IF NOT EXISTS devotee_visits (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  devotee_id UUID NOT NULL REFERENCES devotees(id) ON DELETE CASCADE,
+  branch VARCHAR(20) NOT NULL REFERENCES branches(code),
+  checked_in_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  in_lat DOUBLE PRECISION,
+  in_lng DOUBLE PRECISION,
+  in_accuracy REAL,
+  in_place TEXT,
+  checked_out_at TIMESTAMPTZ,
+  out_lat DOUBLE PRECISION,
+  out_lng DOUBLE PRECISION,
+  out_accuracy REAL,
+  out_place TEXT,
+  people_met INTEGER NOT NULL DEFAULT 0 CHECK (people_met >= 0),
+  donations_amount NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (donations_amount >= 0),
+  progress TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_devotee_visits_devotee ON devotee_visits (devotee_id, checked_in_at DESC);
+CREATE INDEX IF NOT EXISTS idx_devotee_visits_branch ON devotee_visits (branch, checked_in_at DESC);
+-- One open visit per devotee, enforced by the database so a double tap cannot open two.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_devotee_visits_open ON devotee_visits (devotee_id) WHERE checked_out_at IS NULL;

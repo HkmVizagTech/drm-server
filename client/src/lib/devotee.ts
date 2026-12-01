@@ -76,6 +76,8 @@ export interface DevoteeConfig {
   maps_key: string | null;
   map_id: string | null;
   push_key: string | null;
+  /** What this devotee's branch allows. Missing until the config arrives: show everything then, the server decides. */
+  features?: { bricks: boolean; receipts: boolean };
 }
 
 type Tone = "neutral" | "good" | "warn" | "info" | "danger" | "brand";

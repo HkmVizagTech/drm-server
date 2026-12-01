@@ -22,7 +22,7 @@ export type TriggerStatus = 'pending' | 'sent' | 'failed';
 // 'caller' is the phone team: the Calling section, plus donor records they can
 // read but not change. Everything else — donations, prasadam, settings, making
 // other accounts — is closed to them, in the nav and at the route.
-export type UserRole = 'admin' | 'accountant' | 'volunteer_coordinator' | 'caller' | 'brick_printer' | 'devotee';
+export type UserRole = 'admin' | 'accountant' | 'volunteer_coordinator' | 'caller' | 'brick_printer' | 'devotee' | 'branch_admin';
 
 // 'brick_printer' prints donors' names on bricks and uploads the picture. It sees
 // ONE screen - the Seva wall print list - and nothing else in DRM. Unlike the
