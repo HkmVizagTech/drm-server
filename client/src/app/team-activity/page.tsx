@@ -18,7 +18,6 @@ import {
   Badge,
   Button,
   EmptyState,
-  IconButton,
   Input,
   Modal,
   PageHeader,
@@ -55,8 +54,11 @@ interface Caller {
   due_today_followups: number;
   untouched_leads: number;
   raised: number;
+  raised_verified: number;
+  raised_awaiting: number;
   credits: number;
   links_sent: number;
+  active_days: number;
   trend_7d: number[];
   status: "live" | "idle" | "not_started" | "before_hours" | null;
   minutes_since_last_call: number | null;
@@ -64,6 +66,9 @@ interface Caller {
 
 interface Overview {
   date: string;
+  from: string;
+  to: string;
+  single: boolean;
   today: boolean;
   callers: Caller[];
   totals: {
@@ -75,14 +80,50 @@ interface Overview {
     talk_real_seconds: number;
     talk_logged_seconds: number;
     raised: number;
+    raised_verified: number;
+    raised_awaiting: number;
     overdue_followups: number;
     untouched_leads: number;
   };
 }
 
+interface Credit {
+  id: string;
+  occurred_at: string;
+  amount: number;
+  kind: "qr" | "link" | "lead" | "offline" | "manual";
+  note: string | null;
+  verified_at: string | null;
+  donor_name: string | null;
+  phone: string | null;
+}
+
+/** How the money was raised, in words a person reading the report would use. */
+const KIND_LABEL: Record<Credit["kind"], string> = {
+  qr: "QR shared",
+  link: "Donation link",
+  lead: "Lead converted",
+  offline: "Collected offline",
+  manual: "Added by admin",
+};
+
 interface Detail {
   caller: { id: string; name: string };
   date: string;
+  from: string;
+  to: string;
+  single: boolean;
+  timeline_capped: boolean;
+  days: { date: string; calls: number; connected: number; raised: number }[];
+  money: {
+    raised: number;
+    verified: number;
+    awaiting: number;
+    credits: number;
+    by_kind: { kind: Credit["kind"]; raised: number; n: number; verified: number }[];
+    list: Credit[];
+    list_capped: boolean;
+  };
   timeline: {
     id: string;
     occurred_at: string;
@@ -100,7 +141,6 @@ interface Detail {
   }[];
   hourly: { hour: number; calls: number; connected: number }[];
   outcomes: { outcome: string; n: number }[];
-  trend_14d: { date: string; calls: number; connected: number }[];
   sessions: { id: string; started_at: string; ended_at: string | null; calls_logged: number; connected: number }[];
 }
 
@@ -151,7 +191,8 @@ function StatusChip({ c }: { c: Caller }) {
 
 export default function TeamActivityPage() {
   const { user } = useAuth();
-  const [day, setDay] = useState(istToday());
+  const [from, setFrom] = useState(istToday());
+  const [to, setTo] = useState(istToday());
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Caller | null>(null);
@@ -159,30 +200,53 @@ export default function TeamActivityPage() {
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        setData(await apiClient.get<Overview>(`/api/crm/team-activity?date=${day}`, { signal }));
+        setData(await apiClient.get<Overview>(`/api/crm/team-activity?from=${from}&to=${to}`, { signal }));
         setError(null);
       } catch (e) {
         if (isAbort(e)) return;
         setError((e as Error).message);
       }
     },
-    [day]
+    [from, to]
   );
 
   useEffect(() => {
     setData(null);
     const c = new AbortController();
     void load(c.signal);
-    // Today's page keeps itself fresh; a past day does not change.
-    const t = day === istToday() ? setInterval(() => void load(), 60_000) : null;
+    // A window that reaches today keeps itself fresh; one that is entirely in the past does not change.
+    const t = to === istToday() ? setInterval(() => void load(), 60_000) : null;
     return () => {
       c.abort();
       if (t) clearInterval(t);
     };
-  }, [load, day]);
+  }, [load, to]);
 
-  const rows = useMemo(() => [...(data?.callers ?? [])].sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name)), [data]);
-  const isToday = day === istToday();
+  const rows = useMemo(
+    () => [...(data?.callers ?? [])].sort((a, b) => b.raised - a.raised || b.calls - a.calls || a.name.localeCompare(b.name)),
+    [data]
+  );
+  const today = istToday();
+  const single = from === to;
+  const isToday = single && to === today;
+  const label = single ? shortDate(from) : `${shortDate(from)} - ${shortDate(to)}`;
+
+  // Quick choices. A range always ends today or earlier; "this month" runs from the 1st to today.
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const lastMonthEnd = istDayPlus(-1, monthStart);
+  const presets: { label: string; from: string; to: string }[] = [
+    { label: "Today", from: today, to: today },
+    { label: "Yesterday", from: istDayPlus(-1, today), to: istDayPlus(-1, today) },
+    { label: "Last 7 days", from: istDayPlus(-6, today), to: today },
+    { label: "Last 30 days", from: istDayPlus(-29, today), to: today },
+    { label: "This month", from: monthStart, to: today },
+    { label: "Last month", from: `${lastMonthEnd.slice(0, 7)}-01`, to: lastMonthEnd },
+    { label: "This year", from: `${today.slice(0, 4)}-01-01`, to: today },
+  ];
+  const choose = (a: string, b: string) => {
+    setFrom(a);
+    setTo(b);
+  };
 
   if (user && user.role !== "admin") {
     return <EmptyState icon="shield" title="Admins only" message="This page shows every caller's activity and is for admins." />;
@@ -198,21 +262,42 @@ export default function TeamActivityPage() {
         subtitle="What each caller did, from the call log. Every answered call counts, whether the caller rang the donor or the donor rang them, and every call to the same donor counts again. A call that is not logged in DRM is not counted, and talk time is real only for calls made through the phone app."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <ExportButton path="/crm/team-activity/export" params={{ date: day }} filename={`team-activity-${day}`} />
+            <ExportButton path="/crm/team-activity/export" params={{ from, to }} filename={`team-activity-${from}${single ? "" : `-to-${to}`}`} />
           </div>
         }
       />
 
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {presets.map((p) => {
+          const on = p.from === from && p.to === to;
+          return (
+            <Button key={p.label} size="sm" variant={on ? "primary" : "secondary"} onClick={() => choose(p.from, p.to)}>
+              {p.label}
+            </Button>
+          );
+        })}
+      </div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <IconButton name="chevronLeft" label="Previous day" variant="secondary" onClick={() => setDay(istDayPlus(-1, day))} />
-        <Input type="date" value={day} max={istToday()} onChange={(e) => e.target.value && setDay(e.target.value)} className="w-44" />
-        <IconButton name="chevronRight" label="Next day" variant="secondary" disabled={isToday} onClick={() => setDay(istDayPlus(1, day))} />
-        {!isToday && (
-          <Button variant="ghost" onClick={() => setDay(istToday())}>
-            Today
-          </Button>
-        )}
-        <span className="ml-1 text-sm text-ink-muted">{shortDate(day)}</span>
+        <span className="text-sm text-ink-muted">From</span>
+        <Input
+          type="date"
+          value={from}
+          max={to}
+          aria-label="From date"
+          onChange={(e) => e.target.value && setFrom(e.target.value)}
+          className="w-40"
+        />
+        <span className="text-sm text-ink-muted">to</span>
+        <Input
+          type="date"
+          value={to}
+          min={from}
+          max={today}
+          aria-label="To date"
+          onChange={(e) => e.target.value && setTo(e.target.value)}
+          className="w-40"
+        />
+        <span className="ml-1 text-sm font-medium text-ink">{label}</span>
       </div>
 
       {error && (
@@ -250,7 +335,14 @@ export default function TeamActivityPage() {
           icon="clock"
           loading={!t}
         />
-        <StatTile label="Money credited" value={t ? currency(t.raised) : "-"} icon="rupee" accent="brand" loading={!t} />
+        <StatTile
+          label="Money raised"
+          value={t ? currency(t.raised) : "-"}
+          sub={t && t.raised ? `${currency(t.raised_verified)} verified · ${currency(t.raised_awaiting)} not checked yet` : "Credited to callers"}
+          icon="rupee"
+          accent="brand"
+          loading={!t}
+        />
         <StatTile
           label="Follow-ups overdue"
           value={t ? number(t.overdue_followups) : "-"}
@@ -275,12 +367,12 @@ export default function TeamActivityPage() {
           <Th>Calls</Th>
           <Th>Answered</Th>
           <Th>Talk time</Th>
-          <Th>First - last call</Th>
+          <Th>{single ? "First - last call" : "Last call"}</Th>
           <Th>Active / breaks</Th>
           <Th align="right">Donors reached</Th>
           <Th align="right">Overdue</Th>
           <Th align="right">Never called</Th>
-          <Th align="right">Credited</Th>
+          <Th align="right">Raised</Th>
           <Th>7 days</Th>
         </Thead>
         {!data ? (
@@ -301,6 +393,11 @@ export default function TeamActivityPage() {
                     <span className="mt-1 block">
                       <StatusChip c={c} />
                     </span>
+                    {!single && (
+                      <span className="block text-xs text-ink-muted">
+                        {c.active_days} day{c.active_days === 1 ? "" : "s"} worked
+                      </span>
+                    )}
                   </Td>
                   <Td>
                     <span className="font-medium tabular-nums text-ink">{c.calls}</span>
@@ -316,10 +413,12 @@ export default function TeamActivityPage() {
                     )}
                   </Td>
                   <Td className="whitespace-nowrap tabular-nums">
-                    {c.first_call_at ? (
+                    {c.first_call_at && single ? (
                       <>
                         {clockTime(c.first_call_at)} - {clockTime(c.last_call_at)}
                       </>
+                    ) : c.last_call_at ? (
+                      <>last {shortDate(c.last_call_at)}</>
                     ) : (
                       <span className="text-ink-faint">-</span>
                     )}
@@ -343,6 +442,12 @@ export default function TeamActivityPage() {
                   </Td>
                   <Td align="right" className="whitespace-nowrap tabular-nums">
                     {c.raised ? currency(c.raised) : <span className="text-ink-faint">-</span>}
+                    {c.credits > 0 && (
+                      <span className="block text-xs text-ink-muted">
+                        {c.credits} credit{c.credits === 1 ? "" : "s"}
+                        {c.raised_awaiting > 0 && ` · ${currency(c.raised_awaiting)} unchecked`}
+                      </span>
+                    )}
                   </Td>
                   <Td>
                     <Spark values={c.trend_7d} />
@@ -354,36 +459,41 @@ export default function TeamActivityPage() {
         )}
       </TableShell>
       <p className="mt-3 text-xs text-ink-muted">
-        Active time counts the gap between a caller's calls up to 10 minutes each; a longer gap is a break. Overdue and
-        never-called are as of now, not the day chosen. Click a caller for their day, call by call.
+        Active time counts the gap between a caller's calls up to 10 minutes each; a longer gap is a break, and the night
+        between two days is never counted as one. Overdue and never-called are as of now, not the dates chosen. Raised is
+        money credited to the caller in these dates, split into what has been checked against a statement and what is
+        still on the caller's word. Click a caller to see every call and every rupee they raised.
       </p>
 
-      {open && <CallerDay caller={open} day={day} onClose={() => setOpen(null)} />}
+      {open && <CallerDay caller={open} from={from} to={to} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
 /* ----------------------------------------------------------- one caller's day */
 
-function CallerDay({ caller, day, onClose }: { caller: Caller; day: string; onClose: () => void }) {
+function CallerDay({ caller, from, to, onClose }: { caller: Caller; from: string; to: string; onClose: () => void }) {
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const single = from === to;
 
   useEffect(() => {
     const c = new AbortController();
     apiClient
-      .get<Detail>(`/api/crm/team-activity/${caller.id}?date=${day}`, { signal: c.signal })
+      .get<Detail>(`/api/crm/team-activity/${caller.id}?from=${from}&to=${to}`, { signal: c.signal })
       .then(setD)
       .catch((e) => !isAbort(e) && setError((e as Error).message));
     return () => c.abort();
-  }, [caller.id, day]);
+  }, [caller.id, from, to]);
 
   const maxHour = Math.max(1, ...(d?.hourly.map((h) => h.calls) ?? [1]));
-  const maxDay = Math.max(1, ...(d?.trend_14d.map((x) => x.calls) ?? [1]));
+  const maxDay = Math.max(1, ...(d?.days.map((x) => x.calls) ?? [1]));
+  const maxRaised = Math.max(1, ...(d?.days.map((x) => x.raised) ?? [1]));
   const hours = Array.from({ length: 13 }, (_, i) => i + 8); // 8:00 - 20:00
+  const when = (iso: string) => (single ? clockTime(iso) : `${shortDate(iso)} ${clockTime(iso)}`);
 
   return (
-    <Modal title={`${caller.name} - ${shortDate(day)}`} onClose={onClose} wide>
+    <Modal title={`${caller.name} - ${single ? shortDate(from) : `${shortDate(from)} to ${shortDate(to)}`}`} onClose={onClose} wide>
       {error && (
         <div className="mb-3">
           <Alert tone="danger">{error}</Alert>
@@ -422,21 +532,96 @@ function CallerDay({ caller, day, onClose }: { caller: Caller; day: string; onCl
               </div>
             </div>
             <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">Last 14 days</h3>
-              <div className="flex h-24 items-end gap-1">
-                {d.trend_14d.map((x) => (
-                  <div key={x.date} className="flex flex-1 flex-col items-center gap-1" title={`${shortDate(x.date)}: ${x.calls} calls, ${x.connected} answered`}>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                {single ? "Calls by day" : "Calls by day (bars) and money raised (line below)"}
+              </h3>
+              <div className="flex h-24 items-end gap-0.5">
+                {d.days.map((x) => (
+                  <div
+                    key={x.date}
+                    className="flex min-w-0 flex-1 flex-col items-center gap-1"
+                    title={`${shortDate(x.date)}: ${x.calls} calls, ${x.connected} answered${x.raised ? `, ${currency(x.raised)} raised` : ""}`}
+                  >
                     <div className="flex h-16 w-full items-end">
                       <div
-                        className={`w-full rounded-t ${x.date === day ? "bg-brand-700" : "bg-brand-300"}`}
+                        className={`w-full rounded-t ${x.date === to ? "bg-brand-700" : "bg-brand-300"}`}
                         style={{ height: `${x.calls ? Math.max(8, (x.calls / maxDay) * 100) : 4}%`, opacity: x.calls ? 1 : 0.35 }}
                       />
                     </div>
-                    <span className="text-2xs text-ink-faint">{Number(x.date.slice(8))}</span>
+                    <span className="text-2xs text-ink-faint">{d.days.length > 31 ? "" : Number(x.date.slice(8))}</span>
                   </div>
                 ))}
               </div>
+              {!single && (
+                <div className="mt-1 flex h-6 items-end gap-0.5" aria-hidden>
+                  {d.days.map((x) => (
+                    <div key={x.date} className="flex min-w-0 flex-1 items-end">
+                      <div className="w-full rounded-t bg-good" style={{ height: `${x.raised ? Math.max(12, (x.raised / maxRaised) * 100) : 0}%` }} />
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
+          </div>
+
+          <div className="mb-5 rounded-control bg-sunken p-3 ring-1 ring-line-soft">
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">Money raised</h3>
+              <span className="text-lg font-semibold tabular-nums text-ink">{currency(d.money.raised)}</span>
+            </div>
+            {d.money.credits === 0 ? (
+              <p className="text-sm text-ink-muted">Nothing was credited to {caller.name} in these dates.</p>
+            ) : (
+              <>
+                <div className="mb-3 flex flex-wrap gap-2">
+                  <Badge tone="good">{currency(d.money.verified)} verified</Badge>
+                  {d.money.awaiting > 0 && <Badge tone="warn">{currency(d.money.awaiting)} not checked yet</Badge>}
+                  <Badge tone="neutral">
+                    {d.money.credits} credit{d.money.credits === 1 ? "" : "s"}
+                  </Badge>
+                  {d.money.by_kind.map((k) => (
+                    <Badge key={k.kind} tone="brand">
+                      {KIND_LABEL[k.kind] ?? k.kind}: {currency(k.raised)} ({k.n})
+                    </Badge>
+                  ))}
+                </div>
+                <div className="max-h-64 overflow-y-auto rounded-control bg-surface ring-1 ring-line-soft">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-sunken text-left text-2xs uppercase tracking-[0.06em] text-ink-muted">
+                      <tr>
+                        <th className="px-3 py-2">When</th>
+                        <th className="px-3 py-2">Donor</th>
+                        <th className="px-3 py-2">How</th>
+                        <th className="px-3 py-2 text-right">Amount</th>
+                        <th className="px-3 py-2">Checked</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line-soft">
+                      {d.money.list.map((x) => (
+                        <tr key={x.id}>
+                          <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                            {shortDate(x.occurred_at)} {clockTime(x.occurred_at)}
+                          </td>
+                          <td className="px-3 py-2">
+                            {x.donor_name || "-"}
+                            {x.phone && <span className="block text-xs text-ink-muted">{x.phone}</span>}
+                          </td>
+                          <td className="px-3 py-2">
+                            {KIND_LABEL[x.kind] ?? x.kind}
+                            {x.note && <span className="block text-xs text-ink-muted">{x.note}</span>}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums">{currency(x.amount)}</td>
+                          <td className="px-3 py-2">
+                            {x.verified_at ? <Badge tone="good">Verified</Badge> : x.kind === "offline" ? <Badge tone="warn">Not yet</Badge> : <span className="text-xs text-ink-muted">Seen by DRM</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {d.money.list_capped && <p className="mt-1 text-xs text-ink-muted">Showing the latest 1,000 credits; the totals above cover all of them.</p>}
+              </>
+            )}
           </div>
 
           {d.outcomes.length > 0 && (
@@ -453,14 +638,15 @@ function CallerDay({ caller, day, onClose }: { caller: Caller; day: string; onCl
             <p className="mb-4 text-sm text-ink-muted">
               Calling runs:{" "}
               {d.sessions
-                .map((s) => `${clockTime(s.started_at)}${s.ended_at ? ` - ${clockTime(s.ended_at)}` : " (not finished)"} (${s.calls_logged} calls)`)
+                .map((s) => `${single ? "" : `${shortDate(s.started_at)} `}${clockTime(s.started_at)}${s.ended_at ? ` - ${clockTime(s.ended_at)}` : " (not finished)"} (${s.calls_logged} calls)`)
                 .join(", ")}
             </p>
           )}
 
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">Every call, newest first</h3>
+          {d.timeline_capped && <p className="mb-2 text-xs text-ink-muted">Showing the latest 1,000 calls in these dates.</p>}
           {d.timeline.length === 0 ? (
-            <p className="text-sm text-ink-muted">No calls logged this day.</p>
+            <p className="text-sm text-ink-muted">{single ? "No calls logged this day." : "No calls logged in these dates."}</p>
           ) : (
             <div className="max-h-96 overflow-y-auto rounded-control ring-1 ring-line-soft">
               <table className="w-full text-sm">
@@ -476,7 +662,7 @@ function CallerDay({ caller, day, onClose }: { caller: Caller; day: string; onCl
                 <tbody className="divide-y divide-line-soft">
                   {d.timeline.map((x) => (
                     <tr key={x.id}>
-                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{clockTime(x.occurred_at)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{when(x.occurred_at)}</td>
                       <td className="px-3 py-2">
                         {x.donor_name || "-"}
                         {x.phone && <span className="block text-xs text-ink-muted">{x.phone}</span>}

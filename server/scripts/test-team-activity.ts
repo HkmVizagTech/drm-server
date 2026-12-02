@@ -124,16 +124,50 @@ async function main() {
   check('the inbound call is shown but marked inbound', d.timeline.filter((x: any) => x.direction === 'inbound').length, 1);
   check('calls by hour (IST)', d.hourly.map((h: any) => [h.hour, h.calls]), [[10, 3], [11, 2], [12, 1]]);
   check('how the calls ended', d.outcomes.some((o: any) => o.outcome === 'Seva wall - answered') || d.outcomes.some((o: any) => o.outcome === 'seva_wall_answered'), true);
-  check('a 14-day trend ending on the day', [d.trend_14d.length, d.trend_14d[13].calls, d.trend_14d[12].calls], [14, 6, 2]);
+  check('one row per day for the day shown', [d.days.length, d.days[0].calls, d.days[0].date], [1, 6, '2026-09-15']);
   check('a made-up caller is a 404', (await call('admin', 'GET', '/api/crm/team-activity/00000000-0000-0000-0000-000000000000')).http, 404);
   check('a malformed id is a 404 too', (await call('admin', 'GET', '/api/crm/team-activity/nope')).http, 404);
+
+  console.log('\n--- a range of dates, and the money raised ---');
+  // More money for Asha on other days: a QR the day before (checked), an offline claim a week earlier.
+  await pool.query(
+    `INSERT INTO caller_credits (user_id, amount, kind, occurred_at, verified_at, note) VALUES ($1, 1000, 'qr', $2, NOW(), 'QR paid')`,
+    [ID.asha, at('15:00', '2026-09-14')]
+  );
+  await pool.query(`INSERT INTO caller_credits (user_id, amount, kind, occurred_at, note) VALUES ($1, 250, 'offline', $2, 'cash')`, [ID.asha, at('09:00', '2026-09-08')]);
+  // Late on the 14th and early on the 15th: the night in between is not a break.
+  await act(ID.asha, L1, at('21:00', '2026-09-14'), { connected: false });
+  const wk = await call('admin', 'GET', '/api/crm/team-activity?from=2026-09-08&to=2026-09-15');
+  const aw = wk.callers.find((c: any) => c.id === ID.asha);
+  check('a range reports its own first and last day', [wk.from, wk.to, wk.single], ['2026-09-08', '2026-09-15', false]);
+  check('calls across the range add up: 6 on the 15th + 3 on the 14th', aw.calls, 9);
+  check('days worked', aw.active_days, 2);
+  check('money across the range, split into checked and not checked', [aw.raised, aw.raised_verified, aw.raised_awaiting, aw.credits], [1750, 1000, 750, 3]);
+  check('the totals carry the split too', [wk.totals.raised, wk.totals.raised_verified, wk.totals.raised_awaiting], [1750, 1000, 750]);
+  check('a range is never "today", so no calling-now status', [wk.today, aw.status], [false, null]);
+  check('just the 14th has only that day\'s money', (await call('admin', 'GET', '/api/crm/team-activity?from=2026-09-14&to=2026-09-14')).callers.find((c: any) => c.id === ID.asha).raised, 1000);
+  const upside = await call('admin', 'GET', '/api/crm/team-activity?from=2026-09-15&to=2026-09-08');
+  check('a From after the To is turned round', [upside.from, upside.to], ['2026-09-08', '2026-09-15']);
+  check('a caller who only raised money (no calls) that day is still listed', (await call('admin', 'GET', '/api/crm/team-activity?from=2026-09-08&to=2026-09-08')).callers.some((c: any) => c.id === ID.asha && c.raised === 250), true);
+  check('the date the page names is the last day', wk.date, '2026-09-15');
+
+  const dw = await call('admin', 'GET', `/api/crm/team-activity/${ID.asha}?from=2026-09-08&to=2026-09-15`);
+  check('the drill-down covers every call in the range, newest first', [dw.timeline.length, dw.timeline[0].donor_name], [9, 'Donor 22']);
+  check('one row per day, quiet days included', [dw.days.length, dw.days[0].date, dw.days[7].date], [8, '2026-09-08', '2026-09-15']);
+  check('calls and money by day', [dw.days[7].calls, dw.days[6].calls, dw.days[6].raised, dw.days[0].raised], [6, 3, 1000, 250]);
+  check('money raised, checked and not', [dw.money.raised, dw.money.verified, dw.money.awaiting, dw.money.credits], [1750, 1000, 750, 3]);
+  check('every credit is listed with how it was raised, newest first', dw.money.list.map((x: any) => [x.kind, x.amount]), [['manual', 500], ['qr', 1000], ['offline', 250]]);
+  check('and totalled by how it was raised', dw.money.by_kind.map((k: any) => [k.kind, k.raised]), [['qr', 1000], ['manual', 500], ['offline', 250]]);
+  check('another caller\'s money is not mixed in', (await call('admin', 'GET', `/api/crm/team-activity/${ID.bala}?from=2026-09-08&to=2026-09-15`)).money.raised, 0);
+  check('the old single-day address still works', (await call('admin', 'GET', `/api/crm/team-activity/${ID.asha}?date=${DAY}`)).timeline.length, 6);
+  check('the export takes a range too', (await call('admin', 'GET', '/api/crm/team-activity/export.csv?from=2026-09-08&to=2026-09-15')).http, 200);
 
   console.log('\n--- there are no targets to set ---');
   check('the old targets address is gone', (await call('admin', 'GET', '/api/crm/team-activity/targets')).http, 404);
   check('and the page carries no targets', 'targets' in (await call('admin', 'GET', `/api/crm/team-activity?date=${DAY}`)), false);
 
   console.log('\n--- nothing is changed by looking ---');
-  check('no call, lead or credit was written', (await pool.query(`SELECT (SELECT COUNT(*) FROM lead_activities)::int AS a, (SELECT COUNT(*) FROM caller_credits)::int AS c`)).rows[0], { a: 8 + 0, c: 1 });
+  check('no call, lead or credit was written', (await pool.query(`SELECT (SELECT COUNT(*) FROM lead_activities)::int AS a, (SELECT COUNT(*) FROM caller_credits)::int AS c`)).rows[0], { a: 9, c: 3 });
 
   server.close();
   await pool.end();

@@ -42,7 +42,27 @@ const WORK_START = '10:00';
 /* ---------------------------------------------------------------- scorecard */
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const dayOf = (q: unknown): string => (typeof q === 'string' && DAY.test(q) ? q : istDate());
+const dayOf = (q: unknown): string =>
+  typeof q === 'string' && DAY.test(q) && !Number.isNaN(Date.parse(`${q}T00:00:00Z`)) ? q : istDate();
+
+/** The longest window one request may cover, so a careless "All time" cannot scan years of calls. */
+const MAX_DAYS = 400;
+
+/**
+ * The days a page or file covers, both ends included. `from` and `to` choose a range; the older single
+ * `date` still means that one day. A From after the To is turned round, a To in the future is brought back
+ * to today, and a window longer than MAX_DAYS keeps its last MAX_DAYS days.
+ */
+function windowOf(q: Record<string, unknown>): { from: string; to: string } {
+  const today = istDate();
+  let from = dayOf(q.from ?? q.date);
+  let to = dayOf(q.to ?? q.date);
+  if (from > to) [from, to] = [to, from];
+  if (to > today) to = today;
+  if (from > to) from = to;
+  if (shift(from, MAX_DAYS) < to) from = shift(to, -MAX_DAYS);
+  return { from, to };
+}
 
 /** A calendar date shifted by whole days, as YYYY-MM-DD (pure date arithmetic, no time zones involved). */
 function shift(day: string, days: number): string {
@@ -51,7 +71,8 @@ function shift(day: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-const IN_DAY = `a.occurred_at >= $1::date AND a.occurred_at < $1::date + 1`;
+// $1 is the first day and $2 the last day, both included.
+const IN_DAY = `a.occurred_at >= $1::date AND a.occurred_at < $2::date + 1`;
 // Every talk counts: calls the caller made and calls a donor made to them that
 // were picked up. A missed call is nobody's work, so it is left out.
 const OUTBOUND_CALL = `a.kind = 'call' AND COALESCE(a.direction, 'outbound') IN ('outbound', 'inbound') AND a.user_id IS NOT NULL`;
@@ -80,15 +101,21 @@ export interface Scorecard {
   due_today_followups: number;
   untouched_leads: number;
   raised: number;
+  /** Of `raised`, the part somebody has checked against a statement, and the part still on the caller's word. */
+  raised_verified: number;
+  raised_awaiting: number;
   credits: number;
   links_sent: number;
+  /** Days in the window on which this caller logged at least one call. */
+  active_days: number;
   trend_7d: number[];
   status: 'live' | 'idle' | 'not_started' | 'before_hours' | null;
   minutes_since_last_call: number | null;
 }
 
-async function scorecards(day: string): Promise<{ rows: Scorecard[] }> {
-  const isToday = day === istDate();
+async function scorecards(from: string, to: string): Promise<{ rows: Scorecard[] }> {
+  // "Calling now / not started" only make sense for the one day that is still going on.
+  const isToday = from === to && to === istDate();
 
   const [people, stats, follow, untouched, credits, links, trend, clock] = await Promise.all([
     pool.query(
@@ -96,14 +123,19 @@ async function scorecards(day: string): Promise<{ rows: Scorecard[] }> {
          FROM users u
         WHERE u.role <> 'devotee'
           AND ((u.role = 'caller' AND u.active)
-           OR u.id IN (SELECT a.user_id FROM lead_activities a WHERE ${OUTBOUND_CALL} AND ${IN_DAY}))
+           OR u.id IN (SELECT a.user_id FROM lead_activities a WHERE ${OUTBOUND_CALL} AND ${IN_DAY})
+           OR u.id IN (SELECT c.user_id FROM caller_credits c
+                        WHERE c.status = 'active' AND c.occurred_at >= $1::date AND c.occurred_at < $2::date + 1))
         ORDER BY u.name`,
-      [day]
+      [from, to]
     ),
     pool.query(
       `WITH c AS (
          SELECT a.user_id, a.occurred_at, a.connected, a.duration_seconds, a.source, a.disposition, a.lead_id, a.direction,
-                a.occurred_at - lag(a.occurred_at) OVER (PARTITION BY a.user_id ORDER BY a.occurred_at) AS gap,
+                -- Gaps are measured inside one working day: the night between two days is not a break.
+                a.occurred_at - lag(a.occurred_at) OVER (
+                  PARTITION BY a.user_id, (a.occurred_at AT TIME ZONE 'Asia/Kolkata')::date ORDER BY a.occurred_at) AS gap,
+                (a.occurred_at AT TIME ZONE 'Asia/Kolkata')::date AS call_day,
                 -- A call to somebody who asked to become a patron: they carry the 'patron' tag.
                 EXISTS (SELECT 1 FROM leads pl WHERE pl.id = a.lead_id AND 'patron' = ANY(pl.tags)) AS is_patron
            FROM lead_activities a
@@ -122,9 +154,10 @@ async function scorecards(day: string): Promise<{ rows: Scorecard[] }> {
               COALESCE(MAX(EXTRACT(EPOCH FROM gap)), 0)::int                             AS longest_gap_seconds,
               COUNT(*) FILTER (WHERE disposition LIKE 'seva_wall%')::int                 AS seva_wall_calls,
               COUNT(*) FILTER (WHERE is_patron)::int                                     AS patron_calls,
-              COUNT(DISTINCT lead_id) FILTER (WHERE connected IS TRUE)::int              AS donors_reached
+              COUNT(DISTINCT lead_id) FILTER (WHERE connected IS TRUE)::int              AS donors_reached,
+              COUNT(DISTINCT call_day)::int                                              AS active_days
          FROM c GROUP BY user_id`,
-      [day]
+      [from, to]
     ),
     pool.query(
       `SELECT l.assigned_to AS user_id,
@@ -134,7 +167,7 @@ async function scorecards(day: string): Promise<{ rows: Scorecard[] }> {
         WHERE l.assigned_to IS NOT NULL AND l.next_follow_up_at IS NOT NULL AND NOT l.do_not_call
           AND ${FOLLOW_UP_LISTED}
         GROUP BY 1`,
-      [day]
+      [to]
     ),
     pool.query(
       `SELECT l.assigned_to AS user_id, COUNT(*)::int AS n
@@ -143,23 +176,27 @@ async function scorecards(day: string): Promise<{ rows: Scorecard[] }> {
         GROUP BY 1`
     ),
     pool.query(
-      `SELECT c.user_id, COALESCE(SUM(c.amount), 0)::float8 AS raised, COUNT(*)::int AS n
+      `SELECT c.user_id,
+              COALESCE(SUM(c.amount), 0)::float8 AS raised,
+              COALESCE(SUM(c.amount) FILTER (WHERE c.verified_at IS NOT NULL), 0)::float8 AS verified,
+              COALESCE(SUM(c.amount) FILTER (WHERE c.verified_at IS NULL), 0)::float8 AS awaiting,
+              COUNT(*)::int AS n
          FROM caller_credits c
-        WHERE c.status = 'active' AND c.occurred_at >= $1::date AND c.occurred_at < $1::date + 1
+        WHERE c.status = 'active' AND c.occurred_at >= $1::date AND c.occurred_at < $2::date + 1
         GROUP BY 1`,
-      [day]
+      [from, to]
     ),
     pool.query(
       `SELECT shared_by AS user_id, COUNT(*)::int AS n FROM qr_shares
-        WHERE shared_by IS NOT NULL AND created_at >= $1::date AND created_at < $1::date + 1 GROUP BY 1`,
-      [day]
+        WHERE shared_by IS NOT NULL AND created_at >= $1::date AND created_at < $2::date + 1 GROUP BY 1`,
+      [from, to]
     ),
     pool.query(
       `SELECT a.user_id, (a.occurred_at AT TIME ZONE 'Asia/Kolkata')::date AS d, COUNT(*)::int AS n
          FROM lead_activities a
         WHERE ${OUTBOUND_CALL} AND a.occurred_at >= $1::date - 6 AND a.occurred_at < $1::date + 1
         GROUP BY 1, 2`,
-      [day]
+      [to]
     ),
     pool.query(`SELECT to_char(NOW() AT TIME ZONE 'Asia/Kolkata', 'HH24:MI') AS hhmm`),
   ]);
@@ -167,7 +204,7 @@ async function scorecards(day: string): Promise<{ rows: Scorecard[] }> {
   const by = <T extends { user_id: string }>(r: { rows: T[] }) => new Map(r.rows.map((x) => [x.user_id, x]));
   const S = by(stats as { rows: any[] }), F = by(follow as { rows: any[] }), U = by(untouched as { rows: any[] });
   const C = by(credits as { rows: any[] }), L = by(links as { rows: any[] });
-  const days = Array.from({ length: 7 }, (_, i) => shift(day, i - 6));
+  const days = Array.from({ length: 7 }, (_, i) => shift(to, i - 6));
   const T = new Map<string, Map<string, number>>();
   for (const r of trend.rows) {
     if (!T.has(r.user_id)) T.set(r.user_id, new Map());
@@ -211,8 +248,11 @@ async function scorecards(day: string): Promise<{ rows: Scorecard[] }> {
       due_today_followups: f.due_today ?? 0,
       untouched_leads: U.get(p.id)?.n ?? 0,
       raised: C.get(p.id)?.raised ?? 0,
+      raised_verified: C.get(p.id)?.verified ?? 0,
+      raised_awaiting: C.get(p.id)?.awaiting ?? 0,
       credits: C.get(p.id)?.n ?? 0,
       links_sent: L.get(p.id)?.n ?? 0,
+      active_days: s.active_days ?? 0,
       trend_7d: days.map((d) => T.get(p.id)?.get(d) ?? 0),
       status,
       minutes_since_last_call: isToday ? since : null,
@@ -222,13 +262,16 @@ async function scorecards(day: string): Promise<{ rows: Scorecard[] }> {
 }
 
 router.get('/team-activity', async (req, res) => {
-  const day = dayOf(req.query.date);
+  const { from, to } = windowOf(req.query as Record<string, unknown>);
   try {
-    const { rows } = await scorecards(day);
+    const { rows } = await scorecards(from, to);
     const sum = (f: (r: Scorecard) => number) => rows.reduce((n, r) => n + f(r), 0);
     res.json({
-      date: day,
-      today: day === istDate(),
+      date: to,
+      from,
+      to,
+      single: from === to,
+      today: from === to && to === istDate(),
       callers: rows,
       totals: {
         callers: rows.length,
@@ -239,6 +282,8 @@ router.get('/team-activity', async (req, res) => {
         talk_real_seconds: sum((r) => r.talk_real_seconds),
         talk_logged_seconds: sum((r) => r.talk_logged_seconds),
         raised: sum((r) => r.raised),
+        raised_verified: sum((r) => r.raised_verified),
+        raised_awaiting: sum((r) => r.raised_awaiting),
         overdue_followups: sum((r) => r.overdue_followups),
         untouched_leads: sum((r) => r.untouched_leads),
       },
@@ -252,15 +297,16 @@ router.get('/team-activity', async (req, res) => {
 /* ------------------------------------------------------------------- export */
 
 async function exportDay(req: import('express').Request, res: import('express').Response, format: ExportFormat) {
-  const day = dayOf(req.query.date);
+  const { from, to } = windowOf(req.query as Record<string, unknown>);
   try {
-    const { rows } = await scorecards(day);
+    const { rows } = await scorecards(from, to);
     await sendExport(res, format, {
       name: 'team-activity',
       rows,
-      filterSummary: `Team activity for ${day}. Follow-ups overdue and untouched leads are as of the moment of download.`,
+      filterSummary: `Team activity for ${from === to ? from : `${from} to ${to}`}. Follow-ups overdue and untouched leads are as of the moment of download.`,
       columns: [
         { header: 'Caller', value: (r) => r.name },
+        { header: 'Days worked', value: (r) => r.active_days, kind: 'number' },
         { header: 'Calls made', value: (r) => r.calls, kind: 'number' },
         { header: 'Answered', value: (r) => r.connected, kind: 'number' },
         { header: 'Answered %', value: (r) => r.answered_pct ?? '', kind: 'number' },
@@ -278,6 +324,9 @@ async function exportDay(req: import('express').Request, res: import('express').
         { header: 'Follow-ups overdue (now)', value: (r) => r.overdue_followups, kind: 'number' },
         { header: 'Untouched leads (now)', value: (r) => r.untouched_leads, kind: 'number' },
         { header: 'Money credited', value: (r) => r.raised, kind: 'money' },
+        { header: 'Credited, verified', value: (r) => r.raised_verified, kind: 'money' },
+        { header: 'Credited, awaiting verification', value: (r) => r.raised_awaiting, kind: 'money' },
+        { header: 'Credits (count)', value: (r) => r.credits, kind: 'number' },
         { header: 'Links sent', value: (r) => r.links_sent, kind: 'number' },
       ],
     });
@@ -296,13 +345,14 @@ router.get('/team-activity/export.xlsx', (req, res) => exportDay(req, res, 'xlsx
 router.get('/team-activity/:userId', async (req, res) => {
   const id = String(req.params.userId);
   if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(404).json({ error: 'Caller not found.' });
-  const day = dayOf(req.query.date);
+  const { from, to } = windowOf(req.query as Record<string, unknown>);
   try {
     const who = await pool.query(`SELECT id, name, role, last_login_at FROM users WHERE id = $1`, [id]);
     if (!who.rowCount) return res.status(404).json({ error: 'Caller not found.' });
 
-    const mine = `a.user_id = $2 AND a.kind = 'call' AND ${IN_DAY}`;
-    const [timeline, hourly, outcomes, trend, sessions] = await Promise.all([
+    // $1 first day, $2 last day, $3 the caller.
+    const mine = `a.user_id = $3 AND a.kind = 'call' AND ${IN_DAY}`;
+    const [timeline, hourly, outcomes, daily, sessions, credits, moneyByDay, moneyByKind] = await Promise.all([
       pool.query(
         `SELECT a.id, a.occurred_at, a.direction, a.disposition, d.label AS outcome, a.connected, a.duration_seconds,
                 a.source, a.note, a.recording_url, l.id AS lead_id, l.name AS donor_name, l.phone
@@ -310,48 +360,102 @@ router.get('/team-activity/:userId', async (req, res) => {
            LEFT JOIN crm_dispositions d ON d.slug = a.disposition
            LEFT JOIN leads l ON l.id = a.lead_id
           WHERE ${mine}
-          ORDER BY a.occurred_at DESC LIMIT 500`,
-        [day, id]
+          ORDER BY a.occurred_at DESC LIMIT 1000`,
+        [from, to, id]
       ),
       pool.query(
         `SELECT EXTRACT(HOUR FROM a.occurred_at AT TIME ZONE 'Asia/Kolkata')::int AS hour,
                 COUNT(*)::int AS calls, COUNT(*) FILTER (WHERE a.connected IS TRUE)::int AS connected
            FROM lead_activities a WHERE ${mine} GROUP BY 1 ORDER BY 1`,
-        [day, id]
+        [from, to, id]
       ),
       pool.query(
         `SELECT COALESCE(d.label, a.disposition, 'Unknown') AS outcome, COUNT(*)::int AS n
            FROM lead_activities a LEFT JOIN crm_dispositions d ON d.slug = a.disposition
           WHERE ${mine} GROUP BY 1 ORDER BY 2 DESC`,
-        [day, id]
+        [from, to, id]
       ),
       pool.query(
         `SELECT (a.occurred_at AT TIME ZONE 'Asia/Kolkata')::date AS d, COUNT(*)::int AS calls,
                 COUNT(*) FILTER (WHERE a.connected IS TRUE)::int AS connected
            FROM lead_activities a
-          WHERE a.user_id = $2 AND a.kind = 'call' AND a.occurred_at >= $1::date - 13 AND a.occurred_at < $1::date + 1
+          WHERE ${mine}
           GROUP BY 1 ORDER BY 1`,
-        [day, id]
+        [from, to, id]
       ),
       pool.query(
         `SELECT s.id, s.started_at, s.ended_at, s.last_active_at, s.calls_logged, s.connected
            FROM calling_sessions s
-          WHERE s.user_id = $2 AND s.started_at >= $1::date AND s.started_at < $1::date + 1
-          ORDER BY s.started_at`,
-        [day, id]
+          WHERE s.user_id = $3 AND s.started_at >= $1::date AND s.started_at < $2::date + 1
+          ORDER BY s.started_at DESC LIMIT 200`,
+        [from, to, id]
+      ),
+      // Every credit this caller earned in the window: what was raised, how, and whether anybody has
+      // checked it. The donor is the person on the credit, or the lead it came from.
+      pool.query(
+        `SELECT c.id, c.occurred_at, c.amount::float8 AS amount, c.kind, c.note, c.verified_at,
+                COALESCE(p.name, l.name) AS donor_name, COALESCE(p.phone, l.phone) AS phone
+           FROM caller_credits c
+           LEFT JOIN people p ON p.id = c.person_id
+           LEFT JOIN leads  l ON l.id = c.lead_id
+          WHERE c.user_id = $3 AND c.status = 'active' AND c.occurred_at >= $1::date AND c.occurred_at < $2::date + 1
+          ORDER BY c.occurred_at DESC LIMIT 1000`,
+        [from, to, id]
+      ),
+      pool.query(
+        `SELECT (c.occurred_at AT TIME ZONE 'Asia/Kolkata')::date AS d, SUM(c.amount)::float8 AS raised, COUNT(*)::int AS n
+           FROM caller_credits c
+          WHERE c.user_id = $3 AND c.status = 'active' AND c.occurred_at >= $1::date AND c.occurred_at < $2::date + 1
+          GROUP BY 1`,
+        [from, to, id]
+      ),
+      // Totals come from the database, not from the (capped) list above.
+      pool.query(
+        `SELECT c.kind, SUM(c.amount)::float8 AS raised, COUNT(*)::int AS n,
+                COALESCE(SUM(c.amount) FILTER (WHERE c.verified_at IS NOT NULL), 0)::float8 AS verified
+           FROM caller_credits c
+          WHERE c.user_id = $3 AND c.status = 'active' AND c.occurred_at >= $1::date AND c.occurred_at < $2::date + 1
+          GROUP BY 1 ORDER BY 2 DESC`,
+        [from, to, id]
       ),
     ]);
 
-    const days = Array.from({ length: 14 }, (_, i) => shift(day, i - 13));
-    const byDay = new Map(trend.rows.map((r) => [r.d, r]));
+    // One row per day, so a quiet day shows as a gap rather than being skipped. A very long window shows
+    // its most recent 92 days; the totals above are always for the whole window.
+    const shown = shift(to, -91) > from ? shift(to, -91) : from;
+    const dayList: string[] = [];
+    for (let d = shown; d <= to; d = shift(d, 1)) dayList.push(d);
+    const key = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+    const callsBy = new Map(daily.rows.map((r) => [key(r.d), r]));
+    const moneyBy = new Map(moneyByDay.rows.map((r) => [key(r.d), r]));
+    const raised = moneyByKind.rows.reduce((n, r) => n + r.raised, 0);
+    const verified = moneyByKind.rows.reduce((n, r) => n + r.verified, 0);
     res.json({
       caller: who.rows[0],
-      date: day,
+      date: to,
+      from,
+      to,
+      single: from === to,
       timeline: timeline.rows,
+      timeline_capped: timeline.rows.length >= 1000,
       hourly: hourly.rows,
       outcomes: outcomes.rows,
-      trend_14d: days.map((d) => ({ date: d, calls: byDay.get(d)?.calls ?? 0, connected: byDay.get(d)?.connected ?? 0 })),
+      days: dayList.map((d) => ({
+        date: d,
+        calls: callsBy.get(d)?.calls ?? 0,
+        connected: callsBy.get(d)?.connected ?? 0,
+        raised: moneyBy.get(d)?.raised ?? 0,
+      })),
       sessions: sessions.rows,
+      money: {
+        raised,
+        verified,
+        awaiting: raised - verified,
+        credits: moneyByKind.rows.reduce((n, r) => n + r.n, 0),
+        by_kind: moneyByKind.rows,
+        list: credits.rows,
+        list_capped: credits.rows.length >= 1000,
+      },
     });
   } catch (err) {
     console.error('team-activity drill-down error:', (err as Error).message);
