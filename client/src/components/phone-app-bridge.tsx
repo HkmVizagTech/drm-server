@@ -61,7 +61,8 @@ export function PhoneAppBridge() {
   }, [app]);
 
   const todo = missing(info);
-  if (!app || !info || todo.length === 0 || dismissed || pathname.startsWith("/calling/phone")) return null;
+  // A devotee's home has its own popup that turns these on in one tap; the thin bar is for the team's screens.
+  if (!app || !info || todo.length === 0 || dismissed || pathname.startsWith("/calling/phone") || pathname.startsWith("/devotee")) return null;
 
   return (
     <div className="mb-4 flex items-center gap-2.5 rounded-card border border-amber-200 bg-warn-wash px-3.5 py-2.5 text-sm text-amber-900">

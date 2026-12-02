@@ -135,11 +135,11 @@ export function ReminderBell() {
           className="fade-rise fixed inset-x-3 top-16 z-50 overflow-hidden rounded-[22px] border border-black/5 bg-neutral-100 shadow-dialog sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[21rem]"
         >
           <div className="flex items-center justify-between gap-3 px-3.5 pb-0.5 pt-3">
-            <h2 className="text-[17px] font-bold tracking-tight text-ink">Notifications</h2>
+            <h2 className="text-[1.0625rem] font-bold tracking-tight text-ink">Notifications</h2>
             <Link
               href={pane === "updates" ? "/calling/pending" : "/calling/reminders"}
               onClick={() => setOpen(false)}
-              className="text-[13px] font-medium text-brand-700 hover:underline"
+              className="text-[0.8125rem] font-medium text-brand-700 hover:underline"
             >
               {pane === "updates" ? "Nearly gave" : "See all"}
             </Link>
@@ -155,7 +155,7 @@ export function ReminderBell() {
                 key={t.key}
                 type="button"
                 onClick={() => setPane(t.key)}
-                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-[7px] px-3 py-1 text-[13px] font-medium transition-all ${
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-[7px] px-3 py-1 text-[0.8125rem] font-medium transition-all ${
                   pane === t.key ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"
                 }`}
               >
@@ -346,10 +346,10 @@ function Updates({
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
-                  <p className="truncate text-[13.5px] font-semibold leading-tight text-ink">{n.title}</p>
-                  <p className="flex-none text-[11px] text-ink-faint">{clockTime(n.created_at)}</p>
+                  <p className="truncate text-[0.8438rem] font-semibold leading-tight text-ink">{n.title}</p>
+                  <p className="flex-none text-[0.6875rem] text-ink-faint">{clockTime(n.created_at)}</p>
                 </div>
-                {n.body && <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-ink-soft">{n.body}</p>}
+                {n.body && <p className="mt-0.5 line-clamp-2 text-[0.7812rem] leading-snug text-ink-soft">{n.body}</p>}
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {ng && n.paid_since ? (
                     <Badge tone="good" dot>

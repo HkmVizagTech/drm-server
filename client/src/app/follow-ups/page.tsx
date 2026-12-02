@@ -388,19 +388,19 @@ export default function FollowUpsPage() {
                         <Avatar name={l.name || l.phone || "?"} size="lg" />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                            <Link href={`/leads/${l.id}`} className="truncate text-[16px] font-semibold text-ink hover:text-brand-700">
+                            <Link href={`/leads/${l.id}`} className="truncate text-[1rem] font-semibold text-ink hover:text-brand-700">
                               {l.name || l.phone}
                             </Link>
                             {l.status_label && <Badge tone="info">{l.status_label}</Badge>}
                           </div>
-                          <p className="mt-0.5 text-[13px] text-ink-muted">
+                          <p className="mt-0.5 text-[0.8125rem] text-ink-muted">
                             <span className={b.tone === "danger" ? "font-medium text-warn" : ""}>
                               {l.next_follow_up_at ? `${shortDate(l.next_follow_up_at)} · ${dueLabel(l.next_follow_up_at)}` : ""}
                             </span>
                             {l.donation_count ? <> · gave {currency(Number(l.total_donated ?? 0))}</> : null}
                           </p>
                           {(l.follow_up_note || l.remarks) && (
-                            <p className="mt-0.5 truncate text-[13px] text-ink-soft">&ldquo;{l.follow_up_note || l.remarks}&rdquo;</p>
+                            <p className="mt-0.5 truncate text-[0.8125rem] text-ink-soft">&ldquo;{l.follow_up_note || l.remarks}&rdquo;</p>
                           )}
                         </div>
 

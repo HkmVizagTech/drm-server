@@ -55,7 +55,9 @@ export default function DevoteeTeamPage() {
     { key: "overview", label: "Overview", icon: "chart" as const },
     { key: "visits", label: "Visits", icon: "mapPin" as const },
     { key: "devotees", label: "Devotees", icon: "users" as const },
-    ...(isAdmin ? [{ key: "admins", label: "Branch admins", icon: "shield" as const }, { key: "branches", label: "Branch settings", icon: "settings" as const }] : []),
+    ...(isAdmin ? [{ key: "admins", label: "Admins", icon: "shield" as const }, { key: "branches", label: "Branches", icon: "settings" as const }] : []),
+    // A branch's own admin can set where their temple is (for automatic visits), and nothing else here.
+    ...(!isAdmin && locked ? [{ key: "branches", label: "Temple location", icon: "mapPin" as const }] : []),
   ];
 
   return (
@@ -119,7 +121,7 @@ export default function DevoteeTeamPage() {
       )}
       {tab === "devotees" && <DevoteesView branch={branch} branches={branches} isAdmin={!!isAdmin} showBranch={showBranch} locked={locked} allBranches={allBranches} />}
       {tab === "admins" && isAdmin && <AdminsView branches={branches} />}
-      {tab === "branches" && isAdmin && <BranchesView branches={branches} onChanged={setBranches} />}
+      {tab === "branches" && (isAdmin || locked) && <BranchesView branches={branches} onChanged={setBranches} isAdmin={!!isAdmin} />}
     </div>
   );
 }

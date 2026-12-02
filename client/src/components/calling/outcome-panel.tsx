@@ -284,7 +284,7 @@ export function OutcomePanel({
         <span className={`grid h-8 w-8 flex-none place-items-center rounded-lg text-white ${confirming ? "bg-danger" : look.bg}`}>
           {saving === d.slug ? <Spinner size={16} /> : <Icon name={look.icon} size={18} weight="fill" />}
         </span>
-        <span className={`min-w-0 flex-1 text-[16px] leading-tight ${confirming || (picked && closing) ? "font-medium text-danger" : "text-ink"}`}>
+        <span className={`min-w-0 flex-1 text-[1rem] leading-tight ${confirming || (picked && closing) ? "font-medium text-danger" : "text-ink"}`}>
           {confirming ? "Tap again to confirm" : d.label}
         </span>
         {showKeys && shortcutsOn && key && <kbd className="text-2xs font-normal text-ink-faint">{key}</kbd>}
@@ -330,7 +330,7 @@ export function OutcomePanel({
           the donor rang back - set already when the screen was opened with "They rang me". Amount is inline,
           not a dialog: somebody is on the line. Blank falls back to what the lead was expected to give. */}
       <Card padded={false} className="divide-y divide-line-soft overflow-hidden">
-        <label className="flex min-h-[3.25rem] cursor-pointer items-center justify-between gap-3 px-4 py-2 text-[16px]">
+        <label className="flex min-h-[3.25rem] cursor-pointer items-center justify-between gap-3 px-4 py-2 text-[1rem]">
           <span className="flex min-w-0 items-center gap-3">
             <span className={`grid h-8 w-8 flex-none place-items-center rounded-lg text-white ${inbound ? "bg-sky-500" : "bg-neutral-400"}`}>
               <Icon name="phoneIncoming" size={18} weight="fill" />
@@ -339,7 +339,7 @@ export function OutcomePanel({
           </span>
           <Toggle on={inbound} onChange={onInboundChange} label="They called me" />
         </label>
-        <label htmlFor="donated-amount" className="flex min-h-[3.25rem] items-center justify-between gap-3 px-4 py-2 text-[16px]">
+        <label htmlFor="donated-amount" className="flex min-h-[3.25rem] items-center justify-between gap-3 px-4 py-2 text-[1rem]">
           <span className="flex min-w-0 items-center gap-3">
             <span className="grid h-8 w-8 flex-none place-items-center rounded-lg bg-brand-600 text-white">
               <Icon name="rupee" size={18} weight="bold" />
@@ -359,7 +359,7 @@ export function OutcomePanel({
           <button
             type="button"
             onClick={onLinkOther}
-            className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2 text-left text-[16px] text-brand-700 hover:bg-sunken"
+            className="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2 text-left text-[1rem] text-brand-700 hover:bg-sunken"
           >
             <span className="grid h-8 w-8 flex-none place-items-center rounded-lg bg-neutral-400 text-white">
               <Icon name="link" size={18} weight="bold" />
@@ -371,14 +371,14 @@ export function OutcomePanel({
       </Card>
 
       <div>
-        <p className="mb-1.5 px-4 text-[13px] font-medium text-ink-muted">Answered</p>
+        <p className="mb-1.5 px-4 text-[0.8125rem] font-medium text-ink-muted">Answered</p>
         <Card padded={false} className="divide-y divide-line-soft overflow-hidden">
           {connected.map((d) => row(d))}
         </Card>
       </div>
 
       <div>
-        <p className="mb-1.5 px-4 text-[13px] font-medium text-ink-muted">Not answered</p>
+        <p className="mb-1.5 px-4 text-[0.8125rem] font-medium text-ink-muted">Not answered</p>
         <Card padded={false} className="divide-y divide-line-soft overflow-hidden">
           {unanswered.map((d) => row(d))}
         </Card>

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { number } from "@/lib/format";
-import type { Branch, BranchAdmin, DevoteeAdmin, TeamDevotee } from "@/lib/devotee-team";
+import { whereAmI, type Branch, type BranchAdmin, type DevoteeAdmin, type TeamDevotee } from "@/lib/devotee-team";
 import { toast } from "@/components/toast";
 import { Alert, Avatar, Badge, Button, Card, EmptyState, Field, Input, Modal, SearchInput, Select, TableShell, Tbody, Td, Th, Thead, Toggle } from "@/components/ui";
 import { LoadingRows, branchName } from "./views";
@@ -135,7 +135,7 @@ export function DevoteesView({
                     <Toggle on={d.active} onChange={(on) => void setActive(d, on)} label={`${d.name} active`} />
                   </Td>
                   <Td align="right">
-                    <button type="button" onClick={() => setEditing(d)} className="text-[13px] font-semibold text-brand-700 hover:underline">
+                    <button type="button" onClick={() => setEditing(d)} className="text-[0.8125rem] font-semibold text-brand-700 hover:underline">
                       Edit
                     </button>
                   </Td>
@@ -254,7 +254,7 @@ function DevoteeDialog({
                 ariaLabel="Branch"
               />
             ) : (
-              <p className="flex h-11 items-center rounded-control bg-neutral-100 px-3 text-[15px] text-ink-soft">{branchName(branches, branch)}</p>
+              <p className="flex h-11 items-center rounded-control bg-neutral-100 px-3 text-[0.9375rem] text-ink-soft">{branchName(branches, branch)}</p>
             )}
           </Field>
           <Field label="Devotee code (optional)" htmlFor="dv-code">
@@ -324,7 +324,7 @@ export function AdminsView({ branches }: { branches: Branches }) {
   return (
     <div className="space-y-3">
       {error && <Alert tone="danger">{error}</Alert>}
-      <p className="text-[13px] text-ink-muted">
+      <p className="text-[0.8125rem] text-ink-muted">
         A branch admin signs in with their WhatsApp number, like every devotee. They keep their devotee app and also get the Admin panel for their branch, and only that branch.
         You can also make any devotee an admin from the Devotees tab.
       </p>
@@ -365,7 +365,7 @@ export function AdminsView({ branches }: { branches: Branches }) {
                       <Badge tone="brand">{branchName(branches, a.manages_branch)}</Badge>
                     </Td>
                     <Td align="right">
-                      <button type="button" onClick={() => void remove(a)} className="text-[13px] font-semibold text-danger hover:underline">
+                      <button type="button" onClick={() => void remove(a)} className="text-[0.8125rem] font-semibold text-danger hover:underline">
                         Remove admin
                       </button>
                     </Td>
@@ -460,9 +460,97 @@ function AddAdminDialog({ branches, onClose, onSaved }: { branches: Branches; on
   );
 }
 
+/* ---------------------------------------------------------------------------- the temple's pin (admin only) */
+
+/**
+ * Where the branch's temple is, and how far from it counts as "out". The Android app watches this
+ * circle: leaving it starts a visit, coming back ends it. Best set while standing at the temple.
+ */
+function TempleBlock({ branch, onSaved }: { branch: Branch; onSaved: (next: Partial<Branch>) => void }) {
+  const set = branch.temple_lat != null && branch.temple_lng != null;
+  const [lat, setLat] = useState(set ? String(branch.temple_lat) : "");
+  const [lng, setLng] = useState(set ? String(branch.temple_lng) : "");
+  const [radius, setRadius] = useState(String(branch.temple_radius_m ?? 150));
+  const [busy, setBusy] = useState(false);
+  const [locating, setLocating] = useState(false);
+
+  async function here() {
+    setLocating(true);
+    try {
+      const h = await whereAmI();
+      setLat(h.lat.toFixed(6));
+      setLng(h.lng.toFixed(6));
+      toast(`Location found (accurate to about ${Math.round(h.accuracy)} m). Press Save.`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not find your location.");
+    } finally {
+      setLocating(false);
+    }
+  }
+
+  async function save(clear = false) {
+    setBusy(true);
+    try {
+      const r = await apiClient.patch<{ branch: Branch }>(`/api/devotee-team/branches/${branch.code}`, {
+        temple_lat: clear ? null : lat.trim() === "" ? undefined : Number(lat),
+        temple_lng: clear ? null : lng.trim() === "" ? undefined : Number(lng),
+        temple_radius_m: Number(radius),
+      });
+      onSaved(r.branch);
+      if (clear) {
+        setLat("");
+        setLng("");
+      }
+      toast(clear ? `${branch.name}: temple location removed` : `${branch.name}: temple location saved`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not save.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-control border border-line-soft bg-sunken/50 p-3">
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-[0.9375rem] font-medium text-ink">Temple location</span>
+          <span className="block text-[0.8125rem] text-ink-muted">
+            Automatic visits: when a devotee&rsquo;s phone leaves this circle a visit starts, and when it comes back the visit ends. Trips under 10 minutes are ignored. Needs the Android app.
+          </span>
+        </span>
+        <Badge tone={set ? "good" : "neutral"}>{set ? "On" : "Off"}</Badge>
+      </div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <Field label="Latitude" htmlFor={`lat-${branch.code}`}>
+          <Input id={`lat-${branch.code}`} value={lat} inputMode="decimal" className="tabular-nums" placeholder="17.7231" onChange={(e) => setLat(e.target.value)} />
+        </Field>
+        <Field label="Longitude" htmlFor={`lng-${branch.code}`}>
+          <Input id={`lng-${branch.code}`} value={lng} inputMode="decimal" className="tabular-nums" placeholder="83.3012" onChange={(e) => setLng(e.target.value)} />
+        </Field>
+        <Field label="Radius (metres)" htmlFor={`rad-${branch.code}`}>
+          <Input id={`rad-${branch.code}`} value={radius} inputMode="numeric" className="tabular-nums" onChange={(e) => setRadius(e.target.value.replace(/\D/g, ""))} />
+        </Field>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="secondary" icon="locate" loading={locating} onClick={() => void here()}>
+          Use my current location
+        </Button>
+        <Button loading={busy} onClick={() => void save()}>
+          Save
+        </Button>
+        {set && (
+          <Button variant="secondary" disabled={busy} onClick={() => void save(true)}>
+            Turn off
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ---------------------------------------------------------------------------- what each branch may do (admin only) */
 
-export function BranchesView({ branches, onChanged }: { branches: Branch[]; onChanged: (next: Branch[]) => void }) {
+export function BranchesView({ branches, onChanged, isAdmin = true }: { branches: Branch[]; onChanged: (next: Branch[]) => void; isAdmin?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
 
   async function flip(b: Branch, field: "allow_bricks" | "allow_receipts", on: boolean) {
@@ -480,29 +568,34 @@ export function BranchesView({ branches, onChanged }: { branches: Branch[]; onCh
 
   return (
     <div className="space-y-3">
-      <p className="text-[13px] text-ink-muted">
-        Choose what each branch&rsquo;s devotees can do. When something is off, its button and tab disappear for them, and the server refuses it too.
+      <p className="text-[0.8125rem] text-ink-muted">
+        {isAdmin
+          ? "Choose what each branch’s devotees can do. When something is off, its button and tab disappear for them, and the server refuses it too. You can also set each temple’s location for automatic visits."
+          : "Set where your temple is. Devotees’ phones check in automatically when they leave it and check out when they come back. You can change it any time."}
       </p>
       <Card padded={false} className="overflow-hidden">
         <ul className="divide-y divide-line-soft">
           {branches.map((b) => (
             <li key={b.code} className="px-4 py-4">
-              <p className="mb-3 text-[17px] font-semibold text-ink">{b.name}</p>
+              <p className="mb-3 text-[1.0625rem] font-semibold text-ink">{b.name}</p>
               <div className="space-y-3">
+                {isAdmin && (<>
                 <div className="flex items-center justify-between gap-4">
                   <span className="min-w-0">
-                    <span className="block text-[15px] font-medium text-ink">Brick records</span>
-                    <span className="block text-[13px] text-ink-muted">Devotees can add a brick record and see their own.</span>
+                    <span className="block text-[0.9375rem] font-medium text-ink">Brick records</span>
+                    <span className="block text-[0.8125rem] text-ink-muted">Devotees can add a brick record and see their own.</span>
                   </span>
                   <Toggle on={!!b.allow_bricks} disabled={busy === `${b.code}:allow_bricks`} onChange={(on) => void flip(b, "allow_bricks", on)} label={`${b.name} brick records`} />
                 </div>
                 <div className="flex items-center justify-between gap-4">
                   <span className="min-w-0">
-                    <span className="block text-[15px] font-medium text-ink">Raise receipts</span>
-                    <span className="block text-[13px] text-ink-muted">Devotees can raise donation receipts from their phone.</span>
+                    <span className="block text-[0.9375rem] font-medium text-ink">Raise receipts</span>
+                    <span className="block text-[0.8125rem] text-ink-muted">Devotees can raise donation receipts from their phone.</span>
                   </span>
                   <Toggle on={!!b.allow_receipts} disabled={busy === `${b.code}:allow_receipts`} onChange={(on) => void flip(b, "allow_receipts", on)} label={`${b.name} receipts`} />
                 </div>
+                </>)}
+                <TempleBlock branch={b} onSaved={(next) => onChanged(branches.map((x) => (x.code === b.code ? { ...x, ...next } : x)))} />
               </div>
             </li>
           ))}

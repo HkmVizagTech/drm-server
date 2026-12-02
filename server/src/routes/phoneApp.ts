@@ -38,6 +38,8 @@ import {
   saveDevoteeRecording,
 } from '../services/devoteeCalls';
 
+import { applyAutoEvent, geofenceFor } from '../services/autoVisits';
+
 const router = Router();
 
 /** Who may hear any recording. Everybody else hears only their own calls. */
@@ -185,6 +187,47 @@ router.post('/status', deviceAuth, async (req: DeviceReq, res) => {
   } catch (err) {
     console.error('phoneApp.status error:', err);
     res.status(500).json({ error: 'Could not save.' });
+  }
+});
+
+/**
+ * GET /api/app/geofence - where the temple is for this devotee's branch, so the phone can watch the
+ * circle. enabled is false until the admin pins the temple. Devotees' phones only.
+ */
+router.get('/geofence', deviceAuth, async (req: DeviceReq, res) => {
+  try {
+    if (!isDevotee(req)) return res.status(403).json({ error: 'Automatic visits are for devotees.' });
+    const g = await geofenceFor(req.device!.user_id);
+    if (!g) return res.status(403).json({ error: 'Your devotee access has been switched off.' });
+    res.json(g);
+  } catch (err) {
+    console.error('phoneApp.geofence error:', err);
+    res.status(500).json({ error: 'Could not load the temple location.' });
+  }
+});
+
+/** POST /api/app/visits/auto { event: 'exit'|'enter', lat, lng, accuracy?, at? } - the phone crossed the circle. */
+router.post('/visits/auto', deviceAuth, async (req: DeviceReq, res) => {
+  try {
+    if (!isDevotee(req)) return res.status(403).json({ error: 'Automatic visits are for devotees.' });
+    const b = req.body ?? {};
+    const lat = Number(b.lat);
+    const lng = Number(b.lng);
+    if ((b.event !== 'exit' && b.event !== 'enter') || b.lat == null || b.lng == null || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return res.status(400).json({ error: 'An event and a location are needed.' });
+    }
+    const acc = Number(b.accuracy);
+    const result = await applyAutoEvent(req.device!.user_id, {
+      event: b.event,
+      lat,
+      lng,
+      accuracy: Number.isFinite(acc) && acc >= 0 ? acc : null,
+      at: b.at,
+    });
+    res.json(result);
+  } catch (err) {
+    console.error('phoneApp.autoVisit error:', err);
+    res.status(500).json({ error: 'Could not save the visit.' });
   }
 });
 

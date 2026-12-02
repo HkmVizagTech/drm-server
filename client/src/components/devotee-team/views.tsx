@@ -41,7 +41,7 @@ function Where({ lat, lng, label }: { lat: number | null; lng: number | null; la
   const href = mapLink(lat, lng);
   if (!href) return <span className="text-ink-faint">-</span>;
   return (
-    <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 hover:underline">
+    <a href={href} target="_blank" rel="noreferrer" className="-my-2 inline-flex items-center gap-1 py-2 text-[0.8125rem] font-medium text-brand-700 hover:underline lg:text-sm">
       <Icon name="mapPin" size={13} />
       {label}
     </a>
@@ -135,31 +135,31 @@ export function OverviewView({
                         <Where lat={d.in_lat} lng={d.in_lng} label="Where" />
                       </span>
                     ) : d.last_in ? (
-                      <span className="text-[13px] text-ink-muted">Last in {clockTime(d.last_in)}</span>
+                      <span className="text-[0.8125rem] text-ink-muted">Last in {clockTime(d.last_in)}</span>
                     ) : (
                       <Badge tone="neutral">Not in</Badge>
                     )}
                   </Td>
-                  <Td align="right" className="tabular-nums">
+                  <Td align="right" className="whitespace-nowrap tabular-nums">
                     {number(d.visits)}
                   </Td>
-                  <Td align="right" className="tabular-nums">
+                  <Td align="right" className="whitespace-nowrap tabular-nums">
                     {d.visits ? duration(d.seconds) : "-"}
                   </Td>
-                  <Td align="right" className="tabular-nums">
+                  <Td align="right" className="whitespace-nowrap tabular-nums">
                     {number(d.people_met)}
                   </Td>
-                  <Td align="right" className="tabular-nums">
+                  <Td align="right" className="whitespace-nowrap tabular-nums">
                     {currency(d.donations)}
                   </Td>
-                  <Td align="right" className="tabular-nums">
+                  <Td align="right" className="whitespace-nowrap tabular-nums">
                     {number(d.leads_added)}
                   </Td>
-                  <Td align="right" className="tabular-nums">
+                  <Td align="right" className="whitespace-nowrap tabular-nums">
                     {d.receipts ? `${d.receipts} · ${currency(d.receipt_amount)}` : "-"}
                   </Td>
                   <Td align="right">
-                    <button type="button" onClick={() => onOpenVisits(d.id)} className="text-[13px] font-semibold text-brand-700 hover:underline">
+                    <button type="button" onClick={() => onOpenVisits(d.id)} className="text-[0.8125rem] font-semibold text-brand-700 hover:underline">
                       Visits
                     </button>
                   </Td>
@@ -211,7 +211,7 @@ export function VisitsView({
       {devoteeId && (
         <div className="flex items-center gap-2">
           <Badge tone="brand">{devoteeName || "One devotee"}</Badge>
-          <button type="button" onClick={onClearDevotee} className="text-[13px] font-medium text-brand-700 hover:underline">
+          <button type="button" onClick={onClearDevotee} className="text-[0.8125rem] font-medium text-brand-700 hover:underline">
             Show everyone
           </button>
         </div>
@@ -241,27 +241,38 @@ export function VisitsView({
               rows.map((v) => (
                 <tr key={v.id}>
                   <Td>
-                    <p className="font-medium text-ink">{v.devotee_name}</p>
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-medium text-ink">
+                      {v.devotee_name}
+                      {v.auto && <Badge tone="brand">Auto</Badge>}
+                    </p>
                     {showBranch && <p className="text-xs text-ink-muted">{branchName(branches, v.branch)}</p>}
                   </Td>
                   <Td className="whitespace-nowrap">{shortDate(v.checked_in_at)}</Td>
                   <Td className="whitespace-nowrap tabular-nums">
-                    {clockTime(v.checked_in_at)} → {v.checked_out_at ? clockTime(v.checked_out_at) : <Badge tone="good" dot>Still in</Badge>}
+                    <span className="whitespace-nowrap">{clockTime(v.checked_in_at)}</span>
+                    {" → "}
+                    {v.no_return ? (
+                      <span className="whitespace-nowrap text-ink-muted">did not return</span>
+                    ) : v.checked_out_at ? (
+                      <span className="whitespace-nowrap">{clockTime(v.checked_out_at)}</span>
+                    ) : (
+                      <Badge tone="good" dot>Still out</Badge>
+                    )}
                   </Td>
-                  <Td align="right" className="tabular-nums">
+                  <Td align="right" className="whitespace-nowrap tabular-nums">
                     {duration(visitSeconds(v))}
                   </Td>
-                  <Td align="right" className="tabular-nums">
-                    {v.checked_out_at ? number(v.people_met) : "-"}
+                  <Td align="right" className="whitespace-nowrap tabular-nums">
+                    {v.checked_out_at && (!v.auto || v.people_met > 0) ? number(v.people_met) : "-"}
                   </Td>
-                  <Td align="right" className="tabular-nums">
-                    {v.checked_out_at ? currency(v.donations_amount) : "-"}
+                  <Td align="right" className="whitespace-nowrap tabular-nums">
+                    {v.checked_out_at && (!v.auto || v.donations_amount > 0) ? currency(v.donations_amount) : "-"}
                   </Td>
                   <Td className="min-w-48 max-w-xs [overflow-wrap:anywhere]">{v.progress || <span className="text-ink-faint">-</span>}</Td>
                   <Td>
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <Where lat={v.in_lat} lng={v.in_lng} label="In" />
-                      {v.checked_out_at && <Where lat={v.out_lat} lng={v.out_lng} label="Out" />}
+                      <Where lat={v.in_lat} lng={v.in_lng} label={v.auto ? "Left" : "In"} />
+                      {v.checked_out_at && !v.no_return && <Where lat={v.out_lat} lng={v.out_lng} label={v.auto ? "Back" : "Out"} />}
                     </span>
                   </Td>
                 </tr>

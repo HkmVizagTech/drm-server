@@ -30,7 +30,7 @@ export function RunProgress({ counts }: { counts: RunCounts }) {
         <span className="h-full bg-warn transition-[width] duration-500" style={{ width: pct(counts.skipped) }} />
         <span className="h-full bg-line-strong transition-[width] duration-500" style={{ width: pct(counts.taken) }} />
       </div>
-      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[13px] text-ink-muted">
+      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[0.8125rem] text-ink-muted">
         <span>
           <span className="font-semibold tabular-nums text-ink">{number(counts.done)}</span> called
         </span>
@@ -73,7 +73,7 @@ export function RunHeader({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-[1.6rem] font-bold leading-tight tracking-tight text-ink sm:text-[1.85rem] [overflow-wrap:anywhere]">{label}</h1>
-          <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[15px] text-ink-muted">
+          <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[0.9375rem] text-ink-muted">
             <span className="tabular-nums">
               {finished ? "All done" : `${number(counts.index)} of ${number(counts.total)}`}
             </span>

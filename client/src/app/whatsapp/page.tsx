@@ -842,7 +842,7 @@ function ChatInner() {
                       <span className={`flex-none text-2xs ${unread ? "font-semibold text-brand-700" : "text-ink-faint"}`}>{listTime(c.last_message_at)}</span>
                     </span>
                     <span className="mt-0.5 flex items-center justify-between gap-2">
-                      <span className={`truncate text-[13px] ${unread ? "text-ink" : "text-ink-muted"}`}>{c.last_message_dir === "outbound" ? "You: " : ""}{c.last_message_text || "No messages yet"}</span>
+                      <span className={`truncate text-[0.8125rem] ${unread ? "text-ink" : "text-ink-muted"}`}>{c.last_message_dir === "outbound" ? "You: " : ""}{c.last_message_text || "No messages yet"}</span>
                       {unread && <span className="grid h-5 min-w-5 flex-none place-items-center rounded-full bg-brand-600 px-1.5 text-2xs font-semibold text-white">{c.unread_count > 99 ? "99+" : c.unread_count}</span>}
                     </span>
                     {(c.opted_out || c.assigned_name) && (
@@ -890,7 +890,7 @@ function ChatInner() {
               >
                 <Avatar name={current.name || current.phone} size="lg" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-semibold leading-tight text-ink">{current.name || shownPhone(current.phone)}</span>
+                  <span className="block truncate text-[0.9375rem] font-semibold leading-tight text-ink">{current.name || shownPhone(current.phone)}</span>
                   <span className="mt-0.5 block truncate text-xs text-ink-muted">
                     {shownPhone(current.phone)} · <span className="font-medium text-brand-700">Donor profile</span>
                   </span>
@@ -945,12 +945,12 @@ function ChatInner() {
                   <div key={m.id}>
                     {sep && <div className="sticky top-0 z-10 my-3 text-center"><span className="rounded-full bg-white/90 px-3 py-1 text-xs font-medium text-ink-muted ring-1 ring-black/5">{dayLabel(m.created_at)}</span></div>}
                     <div className={`flex ${out ? "justify-end" : "justify-start"} ${groupStart ? "mt-4" : "mt-1.5"}`}>
-                      <div className={`relative max-w-[82%] rounded-[20px] px-3.5 py-2 text-[15.5px] leading-snug sm:max-w-[68%] ${out ? `rounded-br-md ${m.status === "failed" ? "bg-red-50 text-ink ring-1 ring-red-200" : "bg-brand-600 text-white"}` : "rounded-bl-md bg-white text-ink shadow-[0_1px_1px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.06]"}`}>
+                      <div className={`relative max-w-[82%] rounded-[20px] px-3.5 py-2 text-[0.9688rem] leading-snug sm:max-w-[68%] ${out ? `rounded-br-md ${m.status === "failed" ? "bg-red-50 text-ink ring-1 ring-red-200" : "bg-brand-600 text-white"}` : "rounded-bl-md bg-white text-ink shadow-[0_1px_1px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.06]"}`}>
                         {out && groupStart && m.sent_by_name && <p className={`mb-0.5 text-2xs font-semibold ${m.status === "failed" ? "text-brand-700" : "text-white/75"}`}>{m.sent_by_name}</p>}
                         {m.template_name && <p className={`mb-0.5 text-2xs font-medium uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>Template · {m.template_name}</p>}
                         {hasFile && <div className={m.body ? "mb-1.5" : ""}><Attachment m={m} onOpen={setLightbox} /></div>}
                         {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
-                        <p className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>
+                        <p className={`mt-0.5 flex items-center justify-end gap-1 text-[0.6875rem] ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>
                           {clockTime(m.created_at)} <Ticks m={m} />
                         </p>
                         {m.status === "failed" && (

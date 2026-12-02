@@ -7,6 +7,10 @@ export interface Branch {
   /** Whether the branch's devotees may add brick records / raise receipts. */
   allow_bricks?: boolean;
   allow_receipts?: boolean;
+  /** The temple's pin and radius: the Android app watches this circle for automatic check-in / check-out. */
+  temple_lat?: number | null;
+  temple_lng?: number | null;
+  temple_radius_m?: number;
 }
 
 export interface Visit {
@@ -23,6 +27,10 @@ export interface Visit {
   people_met: number;
   donations_amount: number;
   progress: string | null;
+  /** Made by the app when the phone left and came back to the temple, not by tapping Check in. */
+  auto?: boolean;
+  /** An automatic visit that never came back: closed at the end of its day. */
+  no_return?: boolean;
 }
 
 export interface TeamVisit extends Visit {

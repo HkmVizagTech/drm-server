@@ -56,7 +56,7 @@ final class Store {
 
     /** Signed out (by an admin, or the caller left): stop syncing until DRM links it again. */
     void unlink() {
-        p.edit().remove("device_key").remove("device_id").remove("numbers").putLong("numbers_at", 0).apply();
+        p.edit().remove("device_key").remove("device_id").remove("numbers").putLong("numbers_at", 0).putBoolean("fence_on", false).apply();
     }
 
     /* The numbers this phone reports calls for. */
@@ -109,6 +109,19 @@ final class Store {
     /* Recording files already sent, so one file is never sent for two calls. */
     String usedFiles() { return p.getString("used_files", "[]"); }
     void setUsedFiles(String json) { p.edit().putString("used_files", json).apply(); }
+
+    /* The temple's circle the app is watching for automatic visits (see VisitTracker). */
+    boolean fenceActive() { return p.getBoolean("fence_on", false); }
+    double fenceLat() { return Double.longBitsToDouble(p.getLong("fence_lat", 0)); }
+    double fenceLng() { return Double.longBitsToDouble(p.getLong("fence_lng", 0)); }
+    float fenceRadius() { return p.getFloat("fence_radius", 150f); }
+    void saveFence(double lat, double lng, float radius) {
+        p.edit().putBoolean("fence_on", true)
+            .putLong("fence_lat", Double.doubleToRawLongBits(lat))
+            .putLong("fence_lng", Double.doubleToRawLongBits(lng))
+            .putFloat("fence_radius", radius).apply();
+    }
+    void clearFence() { p.edit().putBoolean("fence_on", false).apply(); }
 
     String lastFolder() { return p.getString("last_folder", null); }
     void setLastFolder(String f) { p.edit().putString("last_folder", f).apply(); }

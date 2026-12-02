@@ -130,7 +130,7 @@ function LeadsScreen() {
               type="button"
               data-on={status === c.value}
               onClick={() => chooseStatus(c.value)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium text-ink-soft ring-1 ring-inset ring-line-soft hover:bg-sunken data-[on=true]:bg-brand-600 data-[on=true]:text-white data-[on=true]:ring-brand-600"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-[0.8125rem] font-medium text-ink-soft ring-1 lg:text-sm ring-inset ring-line-soft hover:bg-sunken data-[on=true]:bg-brand-600 data-[on=true]:text-white data-[on=true]:ring-brand-600"
             >
               {c.label}
               <span className="tabular-nums opacity-75">{c.n}</span>
@@ -171,7 +171,7 @@ function LeadsScreen() {
         </Card>
       ) : (
         <>
-          <ul className={`space-y-2 transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
+          <ul className={`grid gap-2 transition-opacity 2xl:grid-cols-2 ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
             {data.rows.map((l) => (
               <LeadRow key={l.id} lead={l} onLog={setLogging} />
             ))}

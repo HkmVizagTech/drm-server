@@ -253,7 +253,7 @@ function CannotSendDialog({ row, to, onClose, onOpenChat }: { row: Row; to: stri
           Send it from your own WhatsApp instead: it opens with the message below, and the brick picture as a link. After sending, tap
           <b> WhatsApp sent</b> on this brick.
         </p>
-        <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#d9fdd3] p-3 font-sans text-[13px] leading-snug text-ink">{text}</pre>
+        <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#d9fdd3] p-3 font-sans text-[0.8125rem] leading-snug text-ink">{text}</pre>
       </div>
     </Modal>
   );
@@ -875,7 +875,7 @@ export default function WallTable({ view }: { view: WallView }) {
                           {r.status === "needs_reprint" && r.has_previous_image && (
                             <div className="text-center">
                               <Picture row={r} previous />
-                              <span className="mt-0.5 block text-[11px] text-ink-muted">Sent back</span>
+                              <span className="mt-0.5 block text-[0.6875rem] text-ink-muted">Sent back</span>
                             </div>
                           )}
                           <Button
@@ -918,21 +918,21 @@ export default function WallTable({ view }: { view: WallView }) {
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-[17px] font-semibold leading-snug text-ink [overflow-wrap:anywhere]">
+          <p className="text-[1.0625rem] font-semibold leading-snug text-ink [overflow-wrap:anywhere]">
             {view === "print" ? printName(r) : r.donor_name || "-"}
           </p>
-          {view === "print" && r.honoree_name && r.donor_name && <p className="mt-0.5 text-[13px] text-ink-muted">Donor: {r.donor_name}</p>}
-          {view !== "print" && r.honoree_name && <p className="mt-0.5 text-[13px] text-ink-muted">For {r.honoree_name}</p>}
+          {view === "print" && r.honoree_name && r.donor_name && <p className="mt-0.5 text-[0.8125rem] text-ink-muted">Donor: {r.donor_name}</p>}
+          {view !== "print" && r.honoree_name && <p className="mt-0.5 text-[0.8125rem] text-ink-muted">For {r.honoree_name}</p>}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             <Badge tone="brand">{KIND_LABEL[r.kind]}</Badge>
-            {showMoney && r.amount != null && <span className="text-[14px] font-semibold tabular-nums text-ink">{currency(r.amount)}</span>}
-            <span className="text-[13px] text-ink-muted">
+            {showMoney && r.amount != null && <span className="text-[0.875rem] font-semibold tabular-nums text-ink">{currency(r.amount)}</span>}
+            <span className="text-[0.8125rem] text-ink-muted">
               {view === "print" && isPrinter ? `waiting ${waiting(r.donated_at)}` : shortDate(r.donated_at)}
             </span>
             {r.origin === "manual" && <Badge tone="neutral">{r.devotee_name ? `Added by ${r.devotee_name}` : "Added by hand"}</Badge>}
           </div>
           {showMoney && (r.phone || r.receipt_number) && (
-            <p className="mt-1.5 text-[13px] text-ink-muted">
+            <p className="mt-1.5 text-[0.8125rem] text-ink-muted">
               {r.phone && <span className="tabular-nums">{r.phone}</span>}
               {r.phone && r.receipt_number && " · "}
               {r.receipt_number && <span className="font-mono text-xs">{r.receipt_number}</span>}
@@ -1250,7 +1250,7 @@ export default function WallTable({ view }: { view: WallView }) {
                       ) : r.has_previous_image ? (
                         <div className="text-center">
                           <Picture row={r} previous />
-                          <span className="mt-0.5 block text-[11px] text-ink-muted">Sent back</span>
+                          <span className="mt-0.5 block text-[0.6875rem] text-ink-muted">Sent back</span>
                         </div>
                       ) : (
                         <span className="text-ink-faint">-</span>

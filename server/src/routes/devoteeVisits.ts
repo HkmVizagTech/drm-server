@@ -3,6 +3,10 @@
 //   GET  /api/devotee/visits            the open visit (if any), today's totals, the latest visits
 //   POST /api/devotee/visits/check-in   { lat, lng, accuracy? }
 //   POST /api/devotee/visits/check-out  { lat, lng, accuracy?, people_met, donations_amount, progress? }
+//   PATCH /api/devotee/visits/:id/details  { people_met, donations_amount, progress? }  after an automatic visit
+//
+// Automatic visits (leaving and returning to the temple) are made by the Android app through
+// /api/app/visits/auto - see services/autoVisits.ts.
 //
 // The phone's location is required both times - that is the point of a check-in - and is saved
 // with the visit so the branch admin can open it on a map. One visit is open at a time; the
@@ -12,6 +16,7 @@ import { Router, type Request, type Response } from 'express';
 import pool from '../db/pool';
 import { authenticate } from '../middleware/auth';
 import { APP_TIMEZONE } from '../bootTimezone';
+import { closeStaleAuto, geofenceFor } from '../services/autoVisits';
 
 const router = Router();
 const TZ = `'${APP_TIMEZONE}'`;
@@ -19,7 +24,7 @@ const TODAY_START = `(date_trunc('day', NOW() AT TIME ZONE ${TZ}) AT TIME ZONE $
 
 const VISIT_COLS = `
   v.id, v.branch, v.checked_in_at, v.in_lat, v.in_lng, v.in_accuracy, v.checked_out_at, v.out_lat, v.out_lng,
-  v.out_accuracy, v.people_met, v.donations_amount::float8 AS donations_amount, v.progress`;
+  v.out_accuracy, v.people_met, v.donations_amount::float8 AS donations_amount, v.progress, v.auto, v.no_return`;
 
 /** The signed-in devotee's row, or a plain refusal. */
 async function devoteeOf(req: Request, res: Response): Promise<{ id: string; branch: string } | null> {
@@ -61,6 +66,7 @@ router.get('/', authenticate, async (req, res) => {
   try {
     const dev = await devoteeOf(req, res);
     if (!dev) return;
+    await closeStaleAuto(dev.id);
     const open = await pool.query(`SELECT ${VISIT_COLS} FROM devotee_visits v WHERE v.devotee_id = $1 AND v.checked_out_at IS NULL`, [dev.id]);
     const recent = await pool.query(
       `SELECT ${VISIT_COLS} FROM devotee_visits v WHERE v.devotee_id = $1 ORDER BY v.checked_in_at DESC LIMIT 15`,
@@ -133,6 +139,42 @@ router.post('/check-out', authenticate, async (req, res) => {
     res.json({ visit: r.rows[0] });
   } catch (err) {
     fail(res, 'check-out', err);
+  }
+});
+
+// Where the temple is for this devotee's branch: the app watches that circle. enabled is false until pinned.
+router.get('/geofence', authenticate, async (req, res) => {
+  try {
+    const dev = await devoteeOf(req, res);
+    if (!dev) return;
+    res.json(await geofenceFor(req.user!.userId));
+  } catch (err) {
+    fail(res, 'geofence', err);
+  }
+});
+
+// What the trip brought, added afterwards: an automatic visit ends by itself, so the devotee fills
+// these in later. Only their own finished visit, and only these three fields.
+router.patch('/:id/details', authenticate, async (req, res) => {
+  try {
+    const dev = await devoteeOf(req, res);
+    if (!dev) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const met = body.people_met === '' || body.people_met == null ? 0 : Number(body.people_met);
+    if (!Number.isInteger(met) || met < 0 || met > 5000) return res.status(400).json({ error: 'Enter how many people you met (a whole number).' });
+    const money = body.donations_amount === '' || body.donations_amount == null ? 0 : Number(body.donations_amount);
+    if (!Number.isFinite(money) || money < 0 || money > 100000000) return res.status(400).json({ error: 'Enter the donations collected as an amount, or 0.' });
+    const progress = String(body.progress ?? '').trim().slice(0, 2000) || null;
+    const r = await pool.query(
+      `UPDATE devotee_visits SET people_met = $3, donations_amount = $4, progress = $5
+        WHERE id::text = $1 AND devotee_id = $2 AND checked_out_at IS NOT NULL
+        RETURNING id`,
+      [String(req.params.id), dev.id, met, money, progress]
+    );
+    if (!r.rows.length) return res.status(404).json({ error: 'That visit was not found, or it has not ended yet.' });
+    res.json({ ok: true });
+  } catch (err) {
+    fail(res, 'details', err);
   }
 });
 

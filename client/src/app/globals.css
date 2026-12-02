@@ -502,5 +502,11 @@ body[data-chat-open="1"] .mobile-tabs {
    oversized on a big one. Long words and numbers wrap instead of pushing the page sideways.
 --------------------------------------------------------------------------- */
 html { font-size: clamp(14px, 12.4px + 0.7vw, 16px); -webkit-text-size-adjust: 100%; }
+/* A laptop or a big monitor: the same layout, a little larger, so text and buttons are not small on a wide
+   screen. Everything in rem (type, buttons, spacing, icons' boxes) follows: about 16px on a 1280px laptop,
+   17.5px at 1600px, 19px on a 1920px monitor and up. */
+@media (min-width: 1024px) {
+  html { font-size: clamp(16px, 11px + 0.4vw, 19px); }
+}
 body { overflow-x: clip; }
 h1, h2, h3, h4, p, li, dt, dd, label, td, th, a, button { overflow-wrap: break-word; }

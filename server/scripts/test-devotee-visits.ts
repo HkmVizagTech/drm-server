@@ -212,6 +212,26 @@ async function main() {
   check('...with the branch locked, and no switches to change', r.json.locked === true && r.json.branches.length === 1, r.json);
   r = await call('PATCH', '/api/devotee-team/branches/kakinada', tKak, { allow_bricks: true });
   check('they cannot switch brick records on', r.status === 403, r.json);
+  // The temple's pin (for automatic visits): the admin sets any branch, a branch's own admin sets theirs only.
+  r = await call('PATCH', '/api/devotee-team/branches/kakinada', tKak, { temple_lat: 16.9891, temple_lng: 82.2475, temple_radius_m: 200 });
+  check('a devotee admin sets their own temple location', r.status === 200 && r.json.branch.temple_lat === 16.9891 && r.json.branch.temple_radius_m === 200, r.json);
+  r = await call('PATCH', '/api/devotee-team/branches/vizag', tKak, { temple_lat: 1, temple_lng: 1 });
+  check('...but not another branch', r.status === 403, r.json);
+  r = await call('PATCH', '/api/devotee-team/branches/kakinada', tBA, { temple_lat: 16.99, temple_lng: 82.25 });
+  check('a branch admin can move their own temple pin', r.status === 200 && r.json.branch.temple_lat === 16.99, r.json);
+  r = await call('PATCH', '/api/devotee-team/branches/vizag', tBA, { temple_lat: 1, temple_lng: 1 });
+  check('...and not another branch', r.status === 403, r.json);
+  r = await call('PATCH', '/api/devotee-team/branches/vizag', tAdmin, { temple_lat: 17.6868, temple_lng: 83.2185 });
+  check('the admin sets any branch', r.status === 200 && r.json.branch.temple_lng === 83.2185, r.json);
+  r = await call('PATCH', '/api/devotee-team/branches/kakinada', tAdmin, { temple_lat: 95, temple_lng: 82 });
+  check('a pin off the map is refused', r.status === 400, r.json);
+  r = await call('PATCH', '/api/devotee-team/branches/kakinada', tAdmin, { temple_radius_m: 10 });
+  check('a radius under 50 m is refused', r.status === 400, r.json);
+  r = await call('GET', '/api/devotee/visits/geofence', tKak);
+  check('the devotee\'s phone is told the circle', r.status === 200 && r.json.enabled === true && r.json.radius_m === 200 && r.json.min_minutes === 10, r.json);
+  r = await call('PATCH', '/api/devotee-team/branches/kakinada', tAdmin, { temple_lat: null, temple_lng: null });
+  r = await call('GET', '/api/devotee/visits/geofence', tKak);
+  check('clearing the pin turns it off', r.json.enabled === false, r.json);
   r = await call('POST', '/api/devotee-team/branch-admins', tKak, { name: 'X', email: 'xx@y.com', password: 'longenough', branch: 'kakinada' });
   check('they cannot make admins', r.status === 403, r.json);
   r = await call('PATCH', `/api/devotee-team/devotees/${rajId}`, tKak, { active: false });

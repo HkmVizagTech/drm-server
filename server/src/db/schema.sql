@@ -3546,3 +3546,14 @@ CREATE INDEX IF NOT EXISTS idx_devotee_visits_devotee ON devotee_visits (devotee
 CREATE INDEX IF NOT EXISTS idx_devotee_visits_branch ON devotee_visits (branch, checked_in_at DESC);
 -- One open visit per devotee, enforced by the database so a double tap cannot open two.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_devotee_visits_open ON devotee_visits (devotee_id) WHERE checked_out_at IS NULL;
+
+/* Automatic visits. The temple is the base: the admin pins it on each branch (temple_lat/lng) with a
+   radius. The Android app watches that circle - leaving it starts a visit (check-in at the exit
+   point), coming back ends it (check-out at the return point). `auto` marks those visits.
+   A trip shorter than 10 minutes is dropped (GPS drift at the gate). An auto visit that never came
+   back is closed at the end of its day, with no return point, and flagged `no_return`. */
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS temple_lat DOUBLE PRECISION;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS temple_lng DOUBLE PRECISION;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS temple_radius_m INTEGER NOT NULL DEFAULT 150;
+ALTER TABLE devotee_visits ADD COLUMN IF NOT EXISTS auto BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE devotee_visits ADD COLUMN IF NOT EXISTS no_return BOOLEAN NOT NULL DEFAULT FALSE;

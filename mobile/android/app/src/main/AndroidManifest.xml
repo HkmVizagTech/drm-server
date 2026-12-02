@@ -24,9 +24,15 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- "Use my current location" when pinning a lead's house, and "Nearest to me" on the map
-         (devotee portal). Asked only when the devotee taps one of those, never in the background. -->
+         (devotee portal). Asked only when the devotee taps one of those. Background location is separate
+         and only for automatic visits (below). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Automatic visits: the phone watches a circle around the temple and tells DRM when the devotee leaves
+         and comes back. Needs location "all the time" because the app is usually closed at the gate. It uses
+         Android's geofencing, not a running GPS, so the battery is barely touched. Asked only when the
+         devotee turns it on, on the home screen. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
@@ -72,6 +78,15 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+        <!-- Hears the phone cross the temple's circle (automatic visits). -->
+        <receiver android:name=".GeofenceReceiver" android:exported="false" />
+        <!-- Puts the circle back after a restart or an app update. -->
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- Hears each call end, so the call and its recording reach DRM within a minute. -->
         <receiver
             android:name=".PhoneStateReceiver"

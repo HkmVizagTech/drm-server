@@ -16,6 +16,7 @@ import { LeadRow } from "@/components/devotee/lead-bits";
 import { LogFollowUpDialog } from "@/components/devotee/log-follow-up";
 import { ReminderCard } from "@/components/devotee/reminder-card";
 import { VisitCard } from "@/components/devotee/visit-card";
+import { PermissionPrompt } from "@/components/devotee/permission-prompt";
 import { CallRecordingCard } from "@/components/devotee/phone-recording";
 import { useInApp } from "@/lib/phone-app";
 
@@ -93,12 +94,13 @@ export default function DevoteeHomePage() {
             <Icon name="shield" size={20} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold text-ink">Branch admin panel</span>
-            <span className="block text-[13px] text-ink-muted">See your branch&rsquo;s devotees, check-ins and what they collected.</span>
+            <span className="block text-[0.9375rem] font-semibold text-ink">Branch admin panel</span>
+            <span className="block text-[0.8125rem] text-ink-muted">See your branch&rsquo;s devotees, check-ins and what they collected.</span>
           </span>
           <Icon name="chevronRight" size={16} className="flex-none text-ink-faint" />
         </Link>
       )}
+      <PermissionPrompt />
       <VisitCard />
       <ReminderCard />
       <CallRecordingCard />

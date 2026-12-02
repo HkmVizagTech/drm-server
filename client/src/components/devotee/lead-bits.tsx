@@ -32,7 +32,7 @@ export function LeadStatusBadge({ status }: { status: LeadStatus }) {
 export function PriorityDot({ priority }: { priority: Priority }) {
   const colour = { hot: "bg-danger", warm: "bg-warn", cold: "bg-info" }[priority];
   return (
-    <span className="inline-flex items-center gap-1 text-xs text-ink-muted" title={`${PRIORITY[priority].label} chance of donating`}>
+    <span className="inline-flex items-center gap-1 text-[0.8125rem] lg:text-sm text-ink-muted" title={`${PRIORITY[priority].label} chance of donating`}>
       <span className={`h-2 w-2 rounded-full ${colour}`} aria-hidden />
       {PRIORITY[priority].label} chance
     </span>
@@ -41,12 +41,12 @@ export function PriorityDot({ priority }: { priority: Priority }) {
 
 /** "Today, 4:30 pm" in red when late; nothing when no follow-up is set. */
 export function FollowUpWhen({ at, compact = false }: { at: string | null; compact?: boolean }) {
-  if (!at) return compact ? null : <span className="text-xs text-ink-faint">No follow-up set</span>;
+  if (!at) return compact ? null : <span className="text-[0.8125rem] lg:text-sm text-ink-faint">No follow-up set</span>;
   const late = isOverdue(at);
   const words = dueLabel(at);
   const when = words === "today" || words === "tomorrow" ? `${words[0].toUpperCase()}${words.slice(1)}, ${clockTime(at)}` : `${shortDate(at)}, ${clockTime(at)}`;
   return (
-    <span className={`inline-flex items-center gap-1 text-xs font-medium ${late ? "text-danger" : "text-ink-soft"}`}>
+    <span className={`inline-flex items-center gap-1 text-[0.8125rem] lg:text-sm font-medium ${late ? "text-danger" : "text-ink-soft"}`}>
       <Icon name={late ? "alert" : "clock"} size={13} />
       {late ? `Overdue · ${when}` : when}
     </span>
@@ -67,7 +67,7 @@ function RoundAction({ href, icon, label, tone = "default", external = false, le
       onClick={(e) => e.stopPropagation()}
       data-lead-id={leadId}
       {...(external ? { target: "_blank", rel: "noreferrer" } : {})}
-      className={`inline-grid h-9 w-9 flex-none place-items-center rounded-full ring-1 ring-inset transition-colors ${tones}`}
+      className={`inline-grid h-10 w-10 flex-none place-items-center rounded-full ring-1 ring-inset transition-colors ${tones}`}
     >
       <Icon name={icon} size={17} />
     </a>
@@ -101,7 +101,7 @@ export function LeadRow({ lead, onLog, distance }: { lead: DevoteeLead; onLog?: 
             <LeadStatusBadge status={lead.status} />
             {lead.priority === "hot" && <PriorityDot priority="hot" />}
           </div>
-          <p className="mt-0.5 text-xs tabular-nums text-ink-muted">
+          <p className="mt-0.5 text-[0.8125rem] lg:text-sm tabular-nums text-ink-muted">
             {lead.phone}
             {place && <span className="text-ink-faint"> · {place}</span>}
             {distance !== undefined && distance !== null && <span className="text-ink-faint"> · {distance < 1 ? `${Math.round(distance * 1000)} m` : `${distance.toFixed(1)} km`}</span>}
@@ -109,9 +109,9 @@ export function LeadRow({ lead, onLog, distance }: { lead: DevoteeLead; onLog?: 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
             <FollowUpWhen at={lead.next_follow_up_at} compact />
             {lead.unanswered_count > 0 && lead.status === "not_answered" && (
-              <span className="text-xs text-ink-muted">{lead.unanswered_count} unanswered</span>
+              <span className="text-[0.8125rem] lg:text-sm text-ink-muted">{lead.unanswered_count} unanswered</span>
             )}
-            {lead.total_donated > 0 && <span className="text-xs font-medium text-good">{currency(lead.total_donated)} given</span>}
+            {lead.total_donated > 0 && <span className="text-[0.8125rem] lg:text-sm font-medium text-good">{currency(lead.total_donated)} given</span>}
           </div>
         </div>
         <div className="relative z-10 flex items-center justify-between gap-2 border-t border-line-soft pt-3 sm:flex-col sm:items-end sm:justify-start sm:border-0 sm:pt-0">
@@ -120,7 +120,7 @@ export function LeadRow({ lead, onLog, distance }: { lead: DevoteeLead; onLog?: 
             <button
               type="button"
               onClick={() => onLog(lead)}
-              className="inline-flex items-center gap-1 rounded-control px-2 py-1 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-200 hover:bg-brand-50"
+              className="inline-flex items-center gap-1 rounded-control px-3 py-2 text-[0.8125rem] font-semibold text-brand-700 ring-1 ring-inset ring-brand-200 hover:bg-brand-50 lg:text-sm"
             >
               <Icon name="edit" size={13} />
               Log follow-up

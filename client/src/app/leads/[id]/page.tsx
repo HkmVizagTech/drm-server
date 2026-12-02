@@ -255,7 +255,7 @@ export default function LeadDetailPage() {
         <button
           type="button"
           onClick={() => router.back()}
-          className="-ml-2 mb-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-[15px] font-medium text-brand-700 hover:bg-neutral-200/60"
+          className="-ml-2 mb-2 inline-flex items-center gap-0.5 rounded-lg px-2 py-1.5 text-[0.9375rem] font-medium text-brand-700 hover:bg-neutral-200/60"
         >
           <Icon name="chevronLeft" size={18} />
           Back
@@ -269,7 +269,7 @@ export default function LeadDetailPage() {
             {lead.name?.trim().split(/\s+/)[1]?.[0]?.toUpperCase() ?? ""}
           </span>
           <h1 className="mt-3 break-words text-[1.85rem] font-bold leading-tight tracking-tight text-ink">{lead.name || "No name"}</h1>
-          <p className="mt-1 text-[15px] tabular-nums text-ink-muted">
+          <p className="mt-1 text-[0.9375rem] tabular-nums text-ink-muted">
             {`${formatPhone(lead.phone)}${lead.alt_phone ? ` · also ${formatPhone(lead.alt_phone)}` : ""}`}
           </p>
           {(lead.city || lead.email) && <p className="mt-0.5 text-sm text-ink-muted">{[lead.city, lead.email].filter(Boolean).join(" · ")}</p>}

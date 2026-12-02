@@ -1299,8 +1299,8 @@ function CallScreen({
           <aside className="min-w-0">
             <Card padded={false} className="sticky top-20 p-4">
               <div className="mb-2 flex items-baseline justify-between gap-2 px-1">
-                <h2 className="text-[17px] font-semibold tracking-tight text-ink">Up next</h2>
-                <span className="text-[13px] tabular-nums text-ink-muted">{ahead} left</span>
+                <h2 className="text-[1.0625rem] font-semibold tracking-tight text-ink">Up next</h2>
+                <span className="text-[0.8125rem] tabular-nums text-ink-muted">{ahead} left</span>
               </div>
               <div className="scroll-slim max-h-[calc(100vh-12rem)] overflow-y-auto">
                 <UpNextList

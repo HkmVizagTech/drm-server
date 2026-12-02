@@ -91,7 +91,7 @@ function Chrome({ children }: { children: ReactNode }) {
             <Link
               href="/devotee-team"
               aria-label="Branch admin panel"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-700 sm:px-3.5"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-brand-600 px-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-700 sm:px-3.5"
             >
               <Icon name="shield" size={17} />
               <span className="hidden sm:inline">Admin panel</span>
@@ -103,7 +103,7 @@ function Chrome({ children }: { children: ReactNode }) {
             type="button"
             onClick={logout}
             aria-label="Sign out"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-neutral-200/70 px-2.5 text-sm font-medium text-ink-soft transition-colors hover:bg-neutral-300/70 sm:px-3.5"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-neutral-200/70 px-2.5 text-sm font-medium text-ink-soft transition-colors hover:bg-neutral-300/70 sm:px-3.5"
           >
             <Icon name="logout" size={17} />
             <span className="hidden sm:inline">Sign out</span>
@@ -126,7 +126,7 @@ function Chrome({ children }: { children: ReactNode }) {
               key={t.href}
               href={t.href}
               aria-current={on ? "page" : undefined}
-              className={`flex flex-col items-center gap-0.5 pb-1.5 pt-2 text-[10.5px] font-medium ${on ? "text-brand-600" : "text-ink-muted"}`}
+              className={`flex flex-col items-center gap-0.5 pb-1.5 pt-2 text-[0.6562rem] font-medium ${on ? "text-brand-600" : "text-ink-muted"}`}
             >
               <span className="relative">
                 <Icon name={t.icon} size={24} weight={on ? "fill" : "regular"} />

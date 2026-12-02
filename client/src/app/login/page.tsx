@@ -64,7 +64,7 @@ export default function LoginPage() {
             <BrandMark className="h-20 w-20 shadow-raised" rounded="rounded-[22px]" />
           </span>
           <h1 className="text-[1.75rem] font-bold tracking-tight text-ink">HKM Vizag</h1>
-          <p className="mt-1 text-[15px] text-ink-muted">Donor manager</p>
+          <p className="mt-1 text-[0.9375rem] text-ink-muted">Donor manager</p>
         </div>
 
         {/* Two ways in, as the iPhone shows a choice of two: a switch above the form. */}

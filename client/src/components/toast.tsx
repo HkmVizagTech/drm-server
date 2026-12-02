@@ -94,8 +94,8 @@ function ToastCard({ t }: { t: ToastItem }) {
     >
       <Icon name={tone.icon} size={19} weight="fill" className={`flex-none ${tone.iconClass}`} />
       <div className="min-w-0 flex-1">
-        <p className="text-[13.5px] font-semibold leading-snug text-white">{t.title}</p>
-        {t.body && <p className="mt-0.5 text-[12px] leading-snug text-white/70">{t.body}</p>}
+        <p className="text-[0.8438rem] font-semibold leading-snug text-white">{t.title}</p>
+        {t.body && <p className="mt-0.5 text-[0.75rem] leading-snug text-white/70">{t.body}</p>}
       </div>
       {t.action && (
         <button
@@ -104,7 +104,7 @@ function ToastCard({ t }: { t: ToastItem }) {
             t.action!.onClick();
             dismiss(t.id);
           }}
-          className="flex-none rounded-full px-2.5 py-1 text-[13px] font-semibold text-emerald-300 hover:bg-white/10"
+          className="flex-none rounded-full px-2.5 py-1 text-[0.8125rem] font-semibold text-emerald-300 hover:bg-white/10"
         >
           {t.action.label}
         </button>

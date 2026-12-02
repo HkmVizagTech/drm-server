@@ -87,7 +87,7 @@ export default function DevoteeFollowUpsPage() {
             {data[g.key].rows.length === 0 ? (
               <p className="rounded-card border border-dashed border-line-soft px-4 py-3 text-sm text-ink-muted">{g.empty}</p>
             ) : (
-              <ul className="space-y-2">
+              <ul className="grid gap-2 2xl:grid-cols-2">
                 {data[g.key].rows.map((l) => (
                   <LeadRow key={l.id} lead={l} onLog={setLogging} />
                 ))}

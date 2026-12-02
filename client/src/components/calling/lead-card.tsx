@@ -150,7 +150,7 @@ export function LeadCard({
           </h2>
           <IconButton name="edit" size="sm" label="Edit" onClick={onEdit} className="flex-none" />
         </div>
-        <p className="mt-1 text-[15px] tabular-nums text-ink-muted">{formatPhone(lead.phone)}</p>
+        <p className="mt-1 text-[0.9375rem] tabular-nums text-ink-muted">{formatPhone(lead.phone)}</p>
         <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
           {lead.status_label && <Badge tone={statusTone(lead.status_tone)}>{lead.status_label}</Badge>}
           {lead.call_attempts > 0 && (
@@ -280,7 +280,7 @@ export function LeadCard({
 
       {/* ----------------------------------------------------- the facts */}
       <Card padded={false} className="overflow-hidden">
-      <dl className="divide-y divide-line-soft text-[15px]">
+      <dl className="divide-y divide-line-soft text-[0.9375rem]">
         <Fact label="Last call">
           {lead.last_outcome ? (
             <>

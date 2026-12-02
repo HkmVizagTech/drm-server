@@ -85,7 +85,7 @@ export function UpNextList({
                 <Avatar name={it.name || it.phone || "?"} size="md" />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className={`truncate text-[15px] ${current ? "font-semibold text-brand-800" : "font-medium text-ink"}`}>
+                    <span className={`truncate text-[0.9375rem] ${current ? "font-semibold text-brand-800" : "font-medium text-ink"}`}>
                       {it.name || formatPhone(it.phone)}
                     </span>
                     {it.nearly_gave && <Icon name="sparkle" size={12} className="flex-none text-warn" aria-label="Nearly gave" />}

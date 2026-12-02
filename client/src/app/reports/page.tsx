@@ -81,8 +81,8 @@ export default function ReportsPage() {
                     <span className="w-5 flex-none text-center text-sm font-semibold tabular-nums text-ink-faint">{i + 1}</span>
                     <Avatar name={d.name} size="lg" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[16px] font-semibold text-ink">{d.name}</span>
-                      <span className="mt-0.5 block text-[13px] text-ink-muted">
+                      <span className="block truncate text-[1rem] font-semibold text-ink">{d.name}</span>
+                      <span className="mt-0.5 block text-[0.8125rem] text-ink-muted">
                         {number(d.donation_count)} {d.donation_count === 1 ? "donation" : "donations"}
                       </span>
                       {/* A thin bar against the biggest giver, so the shape of giving is visible at a glance. */}
@@ -90,7 +90,7 @@ export default function ReportsPage() {
                         <span className="block h-full rounded-full bg-brand-500" style={{ width: `${Math.max(4, (d.total_donated / best) * 100)}%` }} />
                       </span>
                     </span>
-                    <span className="flex-none text-right text-[16px] font-semibold tabular-nums text-ink">{currency(d.total_donated)}</span>
+                    <span className="flex-none text-right text-[1rem] font-semibold tabular-nums text-ink">{currency(d.total_donated)}</span>
                     <Icon name="chevronRight" size={15} className="flex-none text-ink-faint" />
                   </Link>
                 </li>

@@ -277,7 +277,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
   }, [group, pathname]);
 
   const linkClass = (active: boolean) =>
-    `group relative flex items-center gap-2.5 rounded-control text-[13.5px] transition-colors ${
+    `group relative flex items-center gap-2.5 rounded-control text-[0.8438rem] transition-colors ${
       active ? "bg-neutral-200/60 font-medium text-ink" : "text-ink-soft hover:bg-neutral-100 hover:text-ink"
     }`;
 
@@ -321,7 +321,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
                     </Link>
                   );
                 })}
-                <p className="px-3 pb-1 pt-5 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Workspace</p>
+                <p className="px-3 pb-1 pt-5 text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-ink-faint">Workspace</p>
               </div>
             );
           }
@@ -338,7 +338,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
                 onClick={() => toggle(g.heading)}
                 aria-expanded={open}
                 aria-controls={panel}
-                className={`flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-left text-[13.5px] font-medium transition-colors hover:bg-neutral-100 ${
+                className={`flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-left text-[0.8438rem] font-medium transition-colors hover:bg-neutral-100 ${
                   containsActive ? "text-ink" : "text-ink-soft"
                 }`}
               >

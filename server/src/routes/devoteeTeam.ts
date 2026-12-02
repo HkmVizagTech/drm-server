@@ -20,6 +20,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import pool from '../db/pool';
 import { authenticate, authorize } from '../middleware/auth';
 import { APP_TIMEZONE, istDate } from '../bootTimezone';
+import { closeStaleAuto } from '../services/autoVisits';
 
 const router = Router();
 const TZ = `'${APP_TIMEZONE}'`;
@@ -104,7 +105,7 @@ async function devoteeInScope(req: Request, id: string) {
 router.get('/branches', async (req, res) => {
   try {
     const r = await pool.query(
-      `SELECT code, name, allow_bricks, allow_receipts FROM branches ${req.teamLocked ? 'WHERE code = $1' : ''} ORDER BY sort_order`,
+      `SELECT code, name, allow_bricks, allow_receipts, temple_lat, temple_lng, temple_radius_m FROM branches ${req.teamLocked ? 'WHERE code = $1' : ''} ORDER BY sort_order`,
       req.teamLocked ? [req.teamBranch] : []
     );
     // A branch admin sees only their own branch's switches, but may transfer a devotee to any branch, so the
@@ -116,9 +117,17 @@ router.get('/branches', async (req, res) => {
   }
 });
 
-// What a branch's devotees may do: add brick records, raise receipts. Admin only.
-router.patch('/branches/:code', authorize('admin'), async (req, res) => {
+// What a branch's devotees may do (add brick records, raise receipts) and where its temple is. Admin only.
+// The temple's pin may also be set by the branch's own admin (a branch admin, or a devotee made admin of the
+// branch) - for their branch only. The two switches stay with the admin.
+router.patch('/branches/:code', async (req, res) => {
   try {
+    if (req.teamLocked) {
+      if (String(req.params.code) !== req.teamBranch) return res.status(403).json({ error: 'You can set the temple location only for your own branch.' });
+      if (req.body?.allow_bricks !== undefined || req.body?.allow_receipts !== undefined) {
+        return res.status(403).json({ error: 'Only the temple admin can switch brick records and receipts.' });
+      }
+    }
     const sets: string[] = [];
     const vals: unknown[] = [];
     for (const col of ['allow_bricks', 'allow_receipts'] as const) {
@@ -127,10 +136,29 @@ router.patch('/branches/:code', authorize('admin'), async (req, res) => {
         sets.push(`${col} = $${vals.length}`);
       }
     }
+    // The temple's pin and radius, which the app watches for automatic check-in / check-out. null clears the pin.
+    if (req.body?.temple_lat !== undefined || req.body?.temple_lng !== undefined) {
+      const clear = req.body.temple_lat === null && req.body.temple_lng === null;
+      const lat = Number(req.body.temple_lat);
+      const lng = Number(req.body.temple_lng);
+      if (!clear && (req.body.temple_lat == null || req.body.temple_lng == null || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)) {
+        return res.status(400).json({ error: 'Enter the temple location as a latitude and a longitude.' });
+      }
+      vals.push(clear ? null : lat);
+      sets.push(`temple_lat = $${vals.length}`);
+      vals.push(clear ? null : lng);
+      sets.push(`temple_lng = $${vals.length}`);
+    }
+    if (req.body?.temple_radius_m !== undefined) {
+      const m = Number(req.body.temple_radius_m);
+      if (!Number.isInteger(m) || m < 50 || m > 2000) return res.status(400).json({ error: 'The temple radius must be between 50 and 2000 metres.' });
+      vals.push(m);
+      sets.push(`temple_radius_m = $${vals.length}`);
+    }
     if (!sets.length) return res.status(400).json({ error: 'Nothing to change.' });
     vals.push(String(req.params.code));
     const r = await pool.query(
-      `UPDATE branches SET ${sets.join(', ')} WHERE code = $${vals.length} RETURNING code, name, allow_bricks, allow_receipts`,
+      `UPDATE branches SET ${sets.join(', ')} WHERE code = $${vals.length} RETURNING code, name, allow_bricks, allow_receipts, temple_lat, temple_lng, temple_radius_m`,
       vals
     );
     if (!r.rows.length) return res.status(404).json({ error: 'Unknown branch.' });
@@ -143,6 +171,7 @@ router.patch('/branches/:code', authorize('admin'), async (req, res) => {
 router.get('/overview', async (req, res) => {
   try {
     const { from, to } = range(req);
+    await closeStaleAuto();
     const r = await pool.query(
       `SELECT d.id, d.name, d.phone, d.branch, d.active,
               COALESCE(v.visits, 0)::int AS visits,
@@ -205,9 +234,10 @@ router.get('/visits', async (req, res) => {
   try {
     const { from, to } = range(req);
     const devotee = String(req.query.devotee ?? '');
+    await closeStaleAuto();
     const r = await pool.query(
       `SELECT v.id, v.devotee_id, d.name AS devotee_name, d.phone, v.branch, v.checked_in_at, v.in_lat, v.in_lng, v.in_accuracy,
-              v.checked_out_at, v.out_lat, v.out_lng, v.out_accuracy, v.people_met,
+              v.checked_out_at, v.out_lat, v.out_lng, v.out_accuracy, v.auto, v.no_return, v.people_met,
               v.donations_amount::float8 AS donations_amount, v.progress
          FROM devotee_visits v JOIN devotees d ON d.id = v.devotee_id
         WHERE ($1::text IS NULL OR v.branch = $1)

@@ -122,8 +122,8 @@ export function CardHeader({
     // title rather than squeezing it to a word a line.
     <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div className="min-w-0 flex-[1_1_12rem]">
-        <h2 className="text-[17px] font-semibold leading-snug tracking-tight text-ink">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-[13px] text-ink-muted">{subtitle}</p>}
+        <h2 className="text-[1.0625rem] font-semibold leading-snug tracking-tight text-ink">{title}</h2>
+        {subtitle && <p className="mt-0.5 text-[0.8125rem] text-ink-muted">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -258,7 +258,7 @@ export function Field({
     <div className={`min-w-0 ${className}`}>
       <label
         htmlFor={htmlFor}
-        className="mb-1.5 block text-[13px] font-medium text-ink-muted"
+        className="mb-1.5 block text-[0.8125rem] font-medium text-ink-muted"
       >
         {label}
         {required && <span className="ml-0.5 text-danger">*</span>}
@@ -289,8 +289,8 @@ export type ButtonSize = "xs" | "sm" | "md" | "lg";
 
 const SIZES: Record<ButtonSize, string> = {
   xs: "h-7 gap-1 px-2.5 text-xs rounded-lg",
-  sm: "h-8 gap-1.5 px-3 text-[13px] rounded-[10px]",
-  md: "h-10 gap-1.5 px-4 text-[15px] rounded-xl",
+  sm: "h-8 gap-1.5 px-3 text-[0.8125rem] rounded-[10px]",
+  md: "h-10 gap-1.5 px-4 text-[0.9375rem] rounded-xl",
   lg: "h-12 gap-2 px-5 text-base rounded-xl",
 };
 
@@ -495,7 +495,7 @@ export function StatTile({
     <Card className="group min-w-0 h-full" interactive={!!href}>
       <div className="flex items-center gap-2 text-ink-muted">
         {icon && <Icon name={icon} size={15} className="text-ink-faint" />}
-        <p className="truncate text-[13px] font-medium">{label}</p>
+        <p className="line-clamp-2 text-[0.8125rem] font-medium leading-snug">{label}</p>
         {href && <Icon name="arrowRight" size={14} className="ml-auto flex-none text-ink-faint opacity-0 transition-opacity group-hover:opacity-100" />}
       </div>
       {loading ? (
@@ -959,10 +959,10 @@ export function Pagination({
 /* ------------------------------------------------------------------ inputs */
 
 export const inputClass =
-  "w-full h-11 px-3.5 text-[15px] border border-transparent rounded-xl bg-neutral-100 text-ink placeholder:text-ink-faint transition-[border-color,box-shadow,background-color] hover:bg-neutral-200/60 focus:outline-none focus:bg-surface focus:border-brand-600 focus:ring-4 focus:ring-accent/15 disabled:bg-sunken disabled:text-ink-faint";
+  "w-full h-11 px-3.5 text-[0.9375rem] border border-transparent rounded-xl bg-neutral-100 text-ink placeholder:text-ink-faint transition-[border-color,box-shadow,background-color] hover:bg-neutral-200/60 focus:outline-none focus:bg-surface focus:border-brand-600 focus:ring-4 focus:ring-accent/15 disabled:bg-sunken disabled:text-ink-faint";
 
 export const textareaClass =
-  "w-full px-3.5 py-2.5 text-[15px] border border-transparent rounded-xl bg-neutral-100 text-ink placeholder:text-ink-faint transition-[border-color,box-shadow,background-color] hover:bg-neutral-200/60 focus:outline-none focus:bg-surface focus:border-brand-600 focus:ring-4 focus:ring-accent/15";
+  "w-full px-3.5 py-2.5 text-[0.9375rem] border border-transparent rounded-xl bg-neutral-100 text-ink placeholder:text-ink-faint transition-[border-color,box-shadow,background-color] hover:bg-neutral-200/60 focus:outline-none focus:bg-surface focus:border-brand-600 focus:ring-4 focus:ring-accent/15";
 
 export function Input({
   className = "",
@@ -1143,7 +1143,7 @@ export function Tabs({
               role="tab"
               aria-selected={on}
               onClick={() => onChange(t.key)}
-              className={`inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 py-1.5 text-[13px] font-medium transition-all ${FOCUS} ${
+              className={`inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 py-2.5 text-[0.8125rem] font-medium transition-all sm:py-1.5 ${FOCUS} ${
                 on
                   ? "bg-surface text-ink shadow-flat"
                   : "text-ink-muted hover:bg-surface/60 hover:text-ink-soft"
@@ -1225,7 +1225,7 @@ export function SegmentedControl<T extends string>({
   /** The chosen option in the primary colour (like a primary button) instead of a raised white chip. */
   solid?: boolean;
 }) {
-  const pad = size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm";
+  const pad = size === "sm" ? "px-2.5 py-1.5 text-xs sm:py-1" : "px-3 py-2.5 text-sm sm:py-1.5";
   return (
     <div
       className={`inline-flex max-w-full overflow-x-auto rounded-[10px] bg-neutral-200/70 p-0.5 ${className}`}
@@ -1526,7 +1526,7 @@ export function Select({
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={onKeyDown}
-        className={`flex h-11 w-full items-center justify-between gap-2 rounded-xl border px-3.5 text-left text-[15px] transition-[border-color,box-shadow,background-color]
+        className={`flex h-11 w-full items-center justify-between gap-2 rounded-xl border px-3.5 text-left text-[0.9375rem] transition-[border-color,box-shadow,background-color]
           ${disabled ? "cursor-not-allowed bg-sunken opacity-60" : "cursor-pointer hover:bg-neutral-200/60"}
           ${open ? "border-brand-600 bg-surface ring-4 ring-accent/15" : "border-transparent bg-neutral-100"}`}
       >
@@ -1776,7 +1776,7 @@ export function Modal({
         <div className="flex-none">
           <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-neutral-300 sm:hidden" aria-hidden />
           <div className="flex items-center justify-between gap-4 px-5 pb-2.5 pt-3 sm:border-b sm:border-line-soft sm:py-3.5">
-            <h2 id={labelId} className={`min-w-0 text-[17px] font-semibold leading-snug ${tone === "danger" ? "text-danger" : "text-ink"}`}>
+            <h2 id={labelId} className={`min-w-0 text-[1.0625rem] font-semibold leading-snug ${tone === "danger" ? "text-danger" : "text-ink"}`}>
               {title}
             </h2>
             <button

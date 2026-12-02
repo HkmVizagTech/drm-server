@@ -286,7 +286,7 @@ export default function MyLinksPage() {
                         payment carrying this code counts for the caller. */}
                     {l.tracked ? (
                       <p className="mt-1 text-xs text-ink-soft">
-                        Your code <code className="rounded bg-sunken px-1 py-px font-mono text-[11px] text-ink">{l.utm_campaign}</code>
+                        Your code <code className="rounded bg-sunken px-1 py-px font-mono text-[0.6875rem] text-ink">{l.utm_campaign}</code>
                         {" · "}
                         {Number(l.payments ?? 0) > 0 ? (
                           <span className="font-medium text-good">

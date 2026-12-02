@@ -65,6 +65,22 @@ interface DrmPhonePlugin {
   keepScreenOn?(o: { on: boolean }): Promise<void>;
   /** Added in app 1.0.6: WhatsApp on this number's chat with a file attached, for the user to send. */
   shareToWhatsApp?(o: { phone: string; text: string; fileName: string; base64: string }): Promise<{ opened: string }>;
+  /** Added in app 1.1.0: automatic visits (leaving and returning to the temple). Missing in older apps. */
+  visitTrackingInfo?(): Promise<VisitTrackingInfo>;
+  requestLocationAccess?(): Promise<VisitTrackingInfo>;
+  startVisitTracking?(o: { lat: number; lng: number; radius: number }): Promise<VisitTrackingInfo>;
+  stopVisitTracking?(): Promise<VisitTrackingInfo>;
+}
+
+export interface VisitTrackingInfo {
+  /** Location allowed. */
+  fine: boolean;
+  /** Location allowed "all the time" - what lets the phone notice the temple's gate while the app is closed. */
+  background: boolean;
+  /** The temple is being watched now. */
+  active: boolean;
+  /** Google Play services, which the phone's place detection uses. */
+  playServices: boolean;
 }
 
 interface CapacitorGlobal {

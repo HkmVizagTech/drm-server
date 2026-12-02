@@ -209,7 +209,7 @@ export default function WhatsAppThanksPage() {
             {/* A settings row: the words on the left, the switch always on the right - on a phone too. */}
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-[17px] font-semibold leading-snug text-ink">
+                <p className="text-[1.0625rem] font-semibold leading-snug text-ink">
                   Thank donors on {s.page} on {new Date(`${s.day}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
                 </p>
                 <p className="mt-1">{s.enabled ? <Badge tone="good" dot>On</Badge> : <Badge tone="neutral" dot>Off</Badge>}</p>
@@ -347,7 +347,7 @@ export default function WhatsAppThanksPage() {
                         key={x.name + i}
                         type="button"
                         onClick={() => setPick(i)}
-                        className={`rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                        className={`rounded-full px-3 py-1.5 text-[0.8125rem] font-medium transition-colors ${
                           shown === x ? "bg-brand-600 text-white" : "bg-neutral-200/70 text-ink-soft hover:bg-neutral-300/70"
                         }`}
                       >
@@ -359,7 +359,7 @@ export default function WhatsAppThanksPage() {
                 {shown && !shown.on ? (
                   <p className="rounded-card bg-sunken p-3 text-sm text-ink-muted">{shown.name} donors get no message - it is switched off.</p>
                 ) : (
-                  <div className="whitespace-pre-line rounded-[20px] rounded-bl-md bg-neutral-200/80 px-4 py-3 text-[15px] leading-relaxed text-ink">
+                  <div className="whitespace-pre-line rounded-[20px] rounded-bl-md bg-neutral-200/80 px-4 py-3 text-[0.9375rem] leading-relaxed text-ink">
                     {fillPreview(form.body, form.params, {
                       name: "chaitanya",
                       amount: "2000",

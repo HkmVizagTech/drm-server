@@ -24,7 +24,7 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-ink-muted">{label}</dt>
-      <dd className="mt-0.5 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{children}</dd>
+      <dd className="mt-0.5 text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{children}</dd>
     </div>
   );
 }
@@ -54,7 +54,7 @@ function SankalpDetails({ id, onEdit }: { id: string; onEdit?: () => void }) {
   return (
     <section className="rounded-card border border-line-soft bg-surface p-4">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h3 className="text-[15px] font-semibold text-ink">Sankalpam details</h3>
+        <h3 className="text-[0.9375rem] font-semibold text-ink">Sankalpam details</h3>
         {onEdit && (
           <Button variant="secondary" size="sm" icon="edit" onClick={onEdit}>
             Edit
@@ -85,7 +85,7 @@ function SankalpDetails({ id, onEdit }: { id: string; onEdit?: () => void }) {
         ) : (
           <ul className="flex flex-wrap gap-1.5">
             {days.map((x, i) => (
-              <li key={x.id ?? i} className="rounded-pill bg-brand-50 px-2.5 py-1 text-[13px] font-medium text-brand-800">
+              <li key={x.id ?? i} className="rounded-pill bg-brand-50 px-2.5 py-1 text-[0.8125rem] font-medium text-brand-800">
                 {x.occasion} · {x.day} {MONTHS_LONG[x.month - 1]}
               </li>
             ))}

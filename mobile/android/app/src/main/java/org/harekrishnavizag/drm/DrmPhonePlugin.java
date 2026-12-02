@@ -32,6 +32,9 @@ import com.getcapacitor.annotation.PermissionCallback;
         @Permission(alias = "storage", strings = { Manifest.permission.READ_EXTERNAL_STORAGE }),
         // Android 13+: the "who is calling" notification (app 1.0.5).
         @Permission(alias = "notify", strings = { Manifest.permission.POST_NOTIFICATIONS }),
+        // Automatic visits (app 1.1.0): where the phone is, then location "all the time" (asked second, as Android requires).
+        @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }),
+        @Permission(alias = "background", strings = { Manifest.permission.ACCESS_BACKGROUND_LOCATION }),
     }
 )
 public class DrmPhonePlugin extends Plugin {
@@ -318,6 +321,79 @@ public class DrmPhonePlugin extends Plugin {
             else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             call.resolve();
         });
+    }
+
+    /* ---------------------------------------------------------- automatic visits (app 1.1.0) */
+
+    private JSObject trackInfo() {
+        Context ctx = ctx();
+        JSObject o = new JSObject();
+        o.put("fine", VisitTracker.fineGranted(ctx));
+        o.put("background", VisitTracker.backgroundGranted(ctx));
+        o.put("active", new Store(ctx).fenceActive());
+        boolean play;
+        try {
+            play = com.google.android.gms.common.GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(ctx)
+                == com.google.android.gms.common.ConnectionResult.SUCCESS;
+        } catch (Exception e) {
+            play = false;
+        }
+        o.put("playServices", play);
+        return o;
+    }
+
+    /** Is the temple being watched, and what is still to allow? */
+    @PluginMethod
+    public void visitTrackingInfo(PluginCall call) {
+        call.resolve(trackInfo());
+    }
+
+    /** Ask for location, then location "all the time" (Android asks for the second one separately). */
+    @PluginMethod
+    public void requestLocationAccess(PluginCall call) {
+        if (getPermissionState("location") != PermissionState.GRANTED) {
+            requestPermissionForAlias("location", call, "afterLocationAccess");
+        } else {
+            afterLocationAccess(call);
+        }
+    }
+
+    @PermissionCallback
+    private void afterLocationAccess(PluginCall call) {
+        if (getPermissionState("location") != PermissionState.GRANTED) {
+            call.resolve(trackInfo());
+        } else if (Build.VERSION.SDK_INT >= 29 && !VisitTracker.backgroundGranted(ctx())) {
+            requestPermissionForAlias("background", call, "afterBackgroundAccess");
+        } else {
+            call.resolve(trackInfo());
+        }
+    }
+
+    @PermissionCallback
+    private void afterBackgroundAccess(PluginCall call) {
+        call.resolve(trackInfo());
+    }
+
+    /** Watch the temple's circle: { lat, lng, radius }. Leaving starts a visit, coming back ends it. */
+    @PluginMethod
+    public void startVisitTracking(PluginCall call) {
+        Double lat = call.getDouble("lat");
+        Double lng = call.getDouble("lng");
+        Double radius = call.getDouble("radius", 150.0);
+        if (lat == null || lng == null) {
+            call.reject("The temple's location is needed.");
+            return;
+        }
+        VisitTracker.start(ctx(), lat, lng, radius.floatValue(), new VisitTracker.Done() {
+            @Override public void ok() { call.resolve(trackInfo()); }
+            @Override public void failed(String why) { call.reject(why); }
+        });
+    }
+
+    @PluginMethod
+    public void stopVisitTracking(PluginCall call) {
+        VisitTracker.stop(ctx());
+        call.resolve(trackInfo());
     }
 
     private void open(Intent first, Intent fallback) {

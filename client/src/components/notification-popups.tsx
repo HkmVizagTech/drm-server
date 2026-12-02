@@ -100,7 +100,7 @@ export function NotificationPopups() {
         <button
           type="button"
           onClick={() => cards.slice(2).forEach((n) => dismissPopup(n.id))}
-          className="pointer-events-auto rounded-full bg-neutral-900/85 px-3 py-1 text-[11px] font-medium text-white shadow-float backdrop-blur hover:bg-neutral-900"
+          className="pointer-events-auto rounded-full bg-neutral-900/85 px-3 py-1 text-[0.6875rem] font-medium text-white shadow-float backdrop-blur hover:bg-neutral-900"
         >
           +{cards.length - 2} more in the bell · hide
         </button>
@@ -109,7 +109,7 @@ export function NotificationPopups() {
         <button
           type="button"
           onClick={() => void Notification.requestPermission().then((p) => setCanNotify(p))}
-          className="pointer-events-auto rounded-full bg-neutral-900/85 px-3 py-1 text-[11px] font-medium text-white shadow-float backdrop-blur hover:bg-neutral-900"
+          className="pointer-events-auto rounded-full bg-neutral-900/85 px-3 py-1 text-[0.6875rem] font-medium text-white shadow-float backdrop-blur hover:bg-neutral-900"
         >
           Also show these when DRM is in the background
         </button>
@@ -142,10 +142,10 @@ function PopupCard({ n, onClose }: { n: DrmNotification; onClose: () => void }) 
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
-            <p className="truncate text-[13.5px] font-semibold leading-tight text-ink">{n.title}</p>
-            <p className="flex-none text-[11px] text-ink-muted">{clockTime(n.created_at)}</p>
+            <p className="truncate text-[0.8438rem] font-semibold leading-tight text-ink">{n.title}</p>
+            <p className="flex-none text-[0.6875rem] text-ink-muted">{clockTime(n.created_at)}</p>
           </div>
-          {n.body && <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-ink-soft">{n.body}</p>}
+          {n.body && <p className="mt-0.5 line-clamp-2 text-[0.7812rem] leading-snug text-ink-soft">{n.body}</p>}
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {ng && n.paid_since ? (
               <Badge tone="good" dot>
