@@ -10,7 +10,8 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { clockTime, currency, number, relativeDate } from "@/lib/format";
 import { duration, mapLink, visitSeconds, whereAmI, type Visit } from "@/lib/devotee-team";
-import { Alert, Badge, Button, Card, Field, Input, Modal, Skeleton, Textarea } from "@/components/ui";
+import { useDevotee } from "@/lib/devotee-context";
+import { Alert, Badge, Button, Card, Field, Input, LinkButton, Modal, Skeleton, Textarea } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { toast } from "@/components/toast";
 
@@ -29,6 +30,8 @@ interface State {
 }
 
 export function VisitCard() {
+  const { config } = useDevotee();
+  const showBricks = config?.features?.bricks !== false;
   const [s, setS] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -108,6 +111,11 @@ export function VisitCard() {
             <Button className="h-12 w-full text-[16px]" icon="locate" loading={busy} onClick={() => void checkIn()}>
               Check in
             </Button>
+          )}
+          {showBricks && (
+            <LinkButton href="/seva-wall/devotee" variant="secondary" icon="box" className="mt-2 h-12 w-full justify-center text-[16px]">
+              Add brick request
+            </LinkButton>
           )}
         </div>
 

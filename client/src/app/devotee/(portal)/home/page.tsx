@@ -1,7 +1,7 @@
 "use client";
 
 // The devotee's day at a glance: what is due, how their leads stand, what they have raised, and
-// one tap to add a lead or a brick record.
+// one tap to add a lead; the brick request sits under Check in.
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -43,7 +43,6 @@ function greeting(): string {
 export default function DevoteeHomePage() {
   const { user } = useAuth();
   const { config } = useDevotee();
-  const showBricks = config?.features?.bricks !== false;
   const showReceipts = config?.features?.receipts !== false;
   const [s, setS] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,13 +79,8 @@ export default function DevoteeHomePage() {
           <LinkButton href="/devotee/leads/new" variant="primary" icon="userPlus" className="col-span-2 justify-center sm:order-last">
             Add lead
           </LinkButton>
-          {showBricks && (
-            <LinkButton href="/seva-wall/devotee" variant="secondary" icon="box" className={`justify-center ${showReceipts ? "" : "col-span-2"}`}>
-              Brick record
-            </LinkButton>
-          )}
           {showReceipts && (
-            <LinkButton href="/devotee/receipts" variant="secondary" icon="receipt" className={`justify-center ${showBricks ? "" : "col-span-2"}`}>
+            <LinkButton href="/devotee/receipts" variant="secondary" icon="receipt" className="col-span-2 justify-center sm:col-span-1">
               Receipts
             </LinkButton>
           )}
