@@ -21,6 +21,7 @@ import { Icon } from "@/components/icons";
 import { toast } from "@/components/toast";
 import { WA_PREFILL_KEY } from "@/components/seva-wall/wall-table";
 import { WhatsAppDonorProfile } from "@/components/whatsapp/donor-profile";
+import { isRiskyFile } from "@/lib/risky-files";
 
 interface Conv {
   id: string;
@@ -180,9 +181,10 @@ const BLOCKED_TEXT = "DRM does not open this kind of file, because it can carry 
  * note loads in the page when clicked; any other file is saved only when clicked. DRM's server also refuses
  * zips, programs, scripts and macro documents outright - those show here as blocked and cannot be opened.
  */
-function Attachment({ m, onOpen }: { m: Msg; onOpen: (url: string) => void }) {
+function Attachment({ m, onOpen, unknownSender }: { m: Msg; onOpen: (url: string) => void; unknownSender: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
-  const [state, setState] = useState<"idle" | "loading" | "failed" | "blocked">(m.media_blocked ? "blocked" : "idle");
+  // Blocked before any click when the server refused it, or when its name or type already says archive/program.
+  const [state, setState] = useState<"idle" | "loading" | "failed" | "blocked">(m.media_blocked || isRiskyFile(m.media_name, m.media_mime) ? "blocked" : "idle");
   const [why, setWhy] = useState<string | null>(null);
   const made = useRef<string | null>(null);
   useEffect(
@@ -227,9 +229,10 @@ function Attachment({ m, onOpen }: { m: Msg; onOpen: (url: string) => void }) {
     return (
       <p className="flex items-start gap-1.5 rounded-lg bg-danger-wash px-3 py-2 text-[0.8125rem] text-danger">
         <Icon name="alert" size={15} className="mt-0.5 flex-none" />
-        <span>
-          <span className="block font-semibold">{m.media_name || "File"} was blocked</span>
-          <span className="block">{why || BLOCKED_TEXT}</span>
+        <span className="min-w-0">
+          <span className="block font-semibold">Blocked: possible malware</span>
+          <span className="block truncate">{m.media_name || "Unnamed file"}{sizeText(m.media_size) ? ` · ${sizeText(m.media_size)}` : ""}</span>
+          <span className="mt-0.5 block text-xs">{why || BLOCKED_TEXT}</span>
         </span>
       </p>
     );
@@ -241,7 +244,7 @@ function Attachment({ m, onOpen }: { m: Msg; onOpen: (url: string) => void }) {
   if (url && m.msg_type === "video") return <video src={url} controls preload="metadata" className="max-h-80 max-w-xs rounded-lg" />;
   if (url && m.msg_type === "audio") return <audio src={url} controls preload="metadata" className="max-w-full" />;
 
-  return (
+  const card = (
     <button
       type="button"
       onClick={() => void load()}
@@ -258,6 +261,16 @@ function Attachment({ m, onOpen }: { m: Msg; onOpen: (url: string) => void }) {
         </span>
       </span>
     </button>
+  );
+  if (shows || !unknownSender) return card;
+  return (
+    <>
+      {card}
+      <p className="mt-1.5 flex max-w-xs items-start gap-1.5 text-xs text-amber-700">
+        <Icon name="alert" size={14} className="mt-px flex-none" />
+        <span>This number isn&apos;t in DRM&apos;s donor records. Don&apos;t open files from unknown numbers - check with the sender on a call first.</span>
+      </p>
+    </>
   );
 }
 
@@ -1007,7 +1020,7 @@ function ChatInner() {
                       <div className={`relative max-w-[82%] rounded-[20px] px-3.5 py-2 text-[0.9688rem] leading-snug sm:max-w-[68%] ${out ? `rounded-br-md ${m.status === "failed" ? "bg-red-50 text-ink ring-1 ring-red-200" : "bg-brand-600 text-white"}` : "rounded-bl-md bg-white text-ink shadow-[0_1px_1px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.06]"}`}>
                         {out && groupStart && m.sent_by_name && <p className={`mb-0.5 text-2xs font-semibold ${m.status === "failed" ? "text-brand-700" : "text-white/75"}`}>{m.sent_by_name}</p>}
                         {m.template_name && <p className={`mb-0.5 text-2xs font-medium uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>Template · {m.template_name}</p>}
-                        {hasFile && <div className={m.body ? "mb-1.5" : ""}><Attachment m={m} onOpen={setLightbox} /></div>}
+                        {hasFile && <div className={m.body ? "mb-1.5" : ""}><Attachment m={m} onOpen={setLightbox} unknownSender={!out && !current.person_id} /></div>}
                         {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
                         <p className={`mt-0.5 flex items-center justify-end gap-1 text-[0.6875rem] ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>
                           {clockTime(m.created_at)} <Ticks m={m} />
