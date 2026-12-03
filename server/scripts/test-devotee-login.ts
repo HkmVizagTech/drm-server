@@ -113,8 +113,11 @@ async function main() {
   r = await call('GET', '/api/seva-wall', undefined, token);
   check('not the seva wall list', r.status === 403, r);
   r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Donor', phone: '9222222222', amount: 2000, kind: 'brick', receipt_number: '' }, token);
-  check('a record needs the honoree name', r.status === 400 && /honoree/i.test(r.body.error), r);
+  check('a record needs the name to print', r.status === 400 && /name to print/i.test(r.body.error), r);
   r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Donor', honoree_name: 'Sri Honoree', phone: '9222222299', amount: 2000, kind: 'brick', receipt_number: '' }, token);
+  r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Nokind', honoree_names: ['Z'], phone: '9211111113', amount: 1500 }, token);
+  const nk = (await pool.query(`SELECT kind FROM seva_wall_items WHERE phone = '9211111113'`)).rows[0];
+  check('with no seva sent it is saved as a brick', r.status === 201 && nk?.kind === 'brick', r);
   check('but the receipt number is optional', r.status === 201 && !!r.body.ref, r);
   const noReceipt = (await pool.query(`SELECT receipt_number FROM seva_wall_items WHERE id = $1`, [r.body.ref])).rows[0];
   check('and is left empty', noReceipt.receipt_number === null, noReceipt);
@@ -136,7 +139,7 @@ async function main() {
   r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Odd', honoree_names: ['A', 'B'], phone: '9211111112', amount: 4001, kind: 'brick' }, token);
   const odd = (await pool.query(`SELECT amount::float AS amount FROM seva_wall_items WHERE phone = '9211111112'`)).rows;
   check('an uneven amount is shared out and still totals what was given', r.status === 201 && odd.reduce((t, x) => t + x.amount, 0) === 4001, odd);
-  await pool.query(`DELETE FROM seva_wall_items WHERE phone IN ('9222222299', '9211111111', '9211111112')`);
+  await pool.query(`DELETE FROM seva_wall_items WHERE phone IN ('9222222299', '9211111111', '9211111112', '9211111113')`);
   r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Donor', honoree_name: 'Sri Honoree', phone: '9222222222', amount: 2000, kind: 'brick', receipt_number: 'R-1001' }, token);
   check('a complete record is added', r.status === 201 && !!r.body.ref, r);
   const row = (await pool.query(`SELECT honoree_name, receipt_number, created_by FROM seva_wall_items WHERE receipt_number = 'R-1001'`)).rows[0];

@@ -465,9 +465,10 @@ const HEADINGS: Record<keyof NewRecord, string[]> = {
   priority: ['priority'],
   donated_on: ['date', 'donationdate', 'donatedon', 'paiddate', 'dateofdonation'],
 };
-const REQUIRED_COLUMNS: (keyof NewRecord)[] = ['donor_name', 'phone', 'amount', 'kind'];
+// The seva column is optional: a record with none is a brick.
+const REQUIRED_COLUMNS: (keyof NewRecord)[] = ['donor_name', 'phone', 'amount'];
 const COLUMN_LABEL: Record<keyof NewRecord, string> = {
-  donor_name: 'Donor name', honoree_name: 'Honoree name', phone: 'Phone', amount: 'Amount',
+  donor_name: 'Donor name', honoree_name: 'Name to print', phone: 'Phone', amount: 'Amount',
   receipt_number: 'Receipt no.', kind: 'Seva', priority: 'Priority', donated_on: 'Date',
 };
 
@@ -546,8 +547,9 @@ async function duplicateOf(q: Db, r: NewRecord, opts: { againstDonations: boolea
   const same = await q.query(
     `SELECT 1 FROM seva_wall_items
       WHERE donation_id IS NULL AND lower(donor_name) = lower($1) AND phone = $2 AND amount = $3 AND kind = $4
-        AND donated_on IS NOT DISTINCT FROM NULLIF($5, '')::date`,
-    [r.donor_name, r.phone, r.amount, r.kind, r.donated_on]
+        AND donated_on IS NOT DISTINCT FROM NULLIF($5, '')::date
+        AND lower(COALESCE(honoree_name, '')) = lower($6)`,
+    [r.donor_name, r.phone, r.amount, r.kind, r.donated_on, r.honoree_name]
   );
   if (same.rowCount) return 'the same record was already added';
   if (opts.againstDonations) {
@@ -579,6 +581,26 @@ export function namesAllowed(amount: number): number {
   return Math.max(1, Math.min(MAX_NAMES, Math.floor(amount / WALL_MIN_AMOUNT)));
 }
 
+/** The names in one cell of a sheet: several are separated by ; or a new line. */
+export function namesFromCell(text: unknown): string[] {
+  const parts = String(text ?? '').split(/[;\n]+/).map((x) => x.trim()).filter(Boolean);
+  return parts.length ? parts : [''];
+}
+
+/** One record per name, sharing the amount out evenly so the total stays what was donated. The receipt number
+    (if any) goes on the first, since a receipt number can only belong to one record. */
+function splitRecord(base: NewRecord, names: string[]): NewRecord[] {
+  const n = Math.max(1, names.length);
+  const cents = Math.round(base.amount * 100);
+  const share = Math.floor(cents / n);
+  return Array.from({ length: n }, (_, i) => ({
+    ...base,
+    honoree_name: names[i] ?? '',
+    amount: (i === 0 ? cents - share * (n - 1) : share) / 100,
+    receipt_number: i === 0 ? base.receipt_number : '',
+  }));
+}
+
 /** The names sent with a record: `honoree_names` (a list), or the single `honoree_name` of older callers. */
 function namesOf(b: Record<string, unknown>): string[] {
   const list = Array.isArray(b.honoree_names) ? b.honoree_names : [b.honoree_name ?? ''];
@@ -591,7 +613,8 @@ function namesOf(b: Record<string, unknown>): string[] {
 async function addRecords(req: Request, res: Response, opts: { namesRequired: boolean; label: string }) {
   const b = req.body ?? {};
   const names = namesOf(b);
-  const cleaned = cleanRecord({ ...b, priority: PRIORITIES.includes(String(b.priority) as never) ? b.priority : 'medium' });
+  // The add forms no longer ask for the seva: a record added by hand is a brick unless one is given.
+  const cleaned = cleanRecord({ ...b, kind: b.kind || 'brick', priority: PRIORITIES.includes(String(b.priority) as never) ? b.priority : 'medium' });
   if (!cleaned.record) {
     const text = cleaned.error!;
     return res.status(400).json({ error: text[0].toUpperCase() + text.slice(1) + '.' });
@@ -602,17 +625,9 @@ async function addRecords(req: Request, res: Response, opts: { namesRequired: bo
     return res.status(400).json({ error: `Rs ${base.amount} is enough for ${allowed} name${allowed > 1 ? 's' : ''} (Rs ${WALL_MIN_AMOUNT} each). Remove ${names.length - allowed} or raise the amount.` });
   }
   if (names.length > 1 && names.some((n) => !n)) return res.status(400).json({ error: 'Enter every name to print, or remove the empty one.' });
-  if (opts.namesRequired && !names[0]) return res.status(400).json({ error: "Enter the honoree's name - the name to print on the brick." });
+  if (opts.namesRequired && !names[0]) return res.status(400).json({ error: "Enter the name to print on the brick." });
 
-  const n = Math.max(1, names.length);
-  const cents = Math.round(base.amount * 100);
-  const share = Math.floor(cents / n);
-  const records: NewRecord[] = Array.from({ length: n }, (_, i) => ({
-    ...base,
-    honoree_name: names[i] ?? '',
-    amount: (i === 0 ? cents - share * (n - 1) : share) / 100,
-    receipt_number: i === 0 ? base.receipt_number : '',
-  }));
+  const records = splitRecord(base, names);
 
   const conn = await pool.connect();
   try {
@@ -751,26 +766,39 @@ router.post('/bulk', allow(...MANAGE), async (req, res) => {
       const raw: Partial<Record<keyof NewRecord, unknown>> = {};
       for (const f of Object.keys(column) as (keyof NewRecord)[]) raw[f] = rows[i][column[f]!];
       if (Object.values(raw).every((v) => !String(v ?? '').trim())) continue; // a blank line
-      const cleaned = cleanRecord(raw);
+      const cleaned = cleanRecord({ ...raw, kind: raw.kind || 'brick', honoree_name: '' });
       if (!cleaned.record) {
         outcomes.push({ row: at, status: 'error', message: cleaned.error, donor_name: String(raw.donor_name ?? '').trim() });
         continue;
       }
-      const r = cleaned.record;
-      const key = [r.donor_name.toLowerCase(), r.phone, r.amount, r.kind, r.donated_on, r.receipt_number.toLowerCase()].join('|');
-      const dupRow = seen.get(key);
+      const base = cleaned.record;
+      // A donor who gave for several bricks puts the names in one cell, separated by ; (Rs 1,500 each). The same
+      // donor can also be on several rows, one name each.
+      const names = namesFromCell(raw.honoree_name);
+      const allowed = namesAllowed(base.amount);
+      if (names.length > allowed) {
+        outcomes.push({ row: at, status: 'error', message: `Rs ${base.amount} is enough for ${allowed} name${allowed > 1 ? 's' : ''} (Rs ${WALL_MIN_AMOUNT} each) but ${names.length} are listed`, donor_name: base.donor_name });
+        continue;
+      }
+      const parts = splitRecord(base, names);
+      const keyOf = (r: NewRecord) => [r.donor_name.toLowerCase(), r.phone, r.kind, r.donated_on, r.honoree_name.toLowerCase(), r.receipt_number.toLowerCase()].join('|');
+      const dupRow = parts.map((r) => seen.get(keyOf(r))).find(Boolean);
       if (dupRow) {
-        outcomes.push({ row: at, status: 'duplicate', message: `repeated in this file (same as row ${dupRow})`, donor_name: r.donor_name });
+        outcomes.push({ row: at, status: 'duplicate', message: `repeated in this file (same as row ${dupRow})`, donor_name: base.donor_name });
         continue;
       }
-      seen.set(key, at);
-      const why = await duplicateOf(pool, r, { againstDonations: true });
+      let why: string | null = null;
+      for (const r of parts) {
+        why = await duplicateOf(pool, r, { againstDonations: parts.length === 1 });
+        if (why) break;
+      }
       if (why) {
-        outcomes.push({ row: at, status: 'duplicate', message: why, donor_name: r.donor_name });
+        outcomes.push({ row: at, status: 'duplicate', message: why, donor_name: base.donor_name });
         continue;
       }
-      good.push({ record: r, at });
-      outcomes.push({ row: at, status: 'ok', donor_name: r.donor_name });
+      for (const r of parts) seen.set(keyOf(r), at);
+      for (const r of parts) good.push({ record: r, at });
+      outcomes.push({ row: at, status: 'ok', donor_name: base.donor_name });
     }
 
     let added = 0;

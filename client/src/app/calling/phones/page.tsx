@@ -200,25 +200,25 @@ export default function PhonesPage() {
                 )}
                 {d.last_error && <p className="mt-2 text-xs text-warn">{d.last_error}</p>}
 
-                <ul className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-6">
+                <ul className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {stats.map((x) => {
                     const body = (
                       <>
-                        <span className="block text-2xs font-medium uppercase tracking-wide text-ink-muted">{x.label}</span>
-                        <span className={`mt-0.5 block text-base font-semibold tabular-nums ${x.warn ? "text-warn" : "text-ink"}`}>
+                        <span className="block whitespace-nowrap text-2xs font-medium uppercase tracking-wide text-ink-muted">{x.label}</span>
+                        <span className={`mt-0.5 block whitespace-nowrap text-lg font-semibold tabular-nums ${x.warn ? "text-warn" : "text-ink"}`}>
                           {x.value}
                         </span>
-                        {x.sub && <span className="block truncate text-2xs text-ink-muted">{x.sub}</span>}
+                        {x.sub && <span className="block text-2xs text-ink-muted">{x.sub}</span>}
                       </>
                     );
                     return (
                       <li key={x.label}>
                         {x.href ? (
-                          <Link href={x.href} className="block rounded-control bg-sunken px-2.5 py-2 hover:bg-brand-50 hover:ring-1 hover:ring-brand-200">
+                          <Link href={x.href} className="block rounded-control bg-sunken px-3 py-2.5 hover:bg-brand-50 hover:ring-1 hover:ring-brand-200">
                             {body}
                           </Link>
                         ) : (
-                          <div className="rounded-control bg-sunken px-2.5 py-2">{body}</div>
+                          <div className="rounded-control bg-sunken px-3 py-2.5">{body}</div>
                         )}
                       </li>
                     );

@@ -1202,7 +1202,7 @@ export default function WallTable({ view }: { view: WallView }) {
           {view === "contact" && <Th>Picture</Th>}
           {view !== "contact" && <Th>Priority</Th>}
           <Th>{view === "print" ? "Name to print" : "Donor name"}</Th>
-          {view !== "print" && <Th>Honoree name</Th>}
+          {view !== "print" && <Th>Name to print</Th>}
           {showMoney && <Th>Phone</Th>}
           {showMoney && <Th align="right">Amount</Th>}
           {showMoney && <Th>Receipt no.</Th>}
@@ -1443,7 +1443,6 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
     phone: "",
     amount: "",
     receipt_number: "",
-    kind: "",
     priority: "medium",
     donated_on: "",
   });
@@ -1458,7 +1457,6 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
     donor_name: !f.donor_name.trim(),
     phone: phone.length < 10,
     amount: !(Number(f.amount) >= 1500),
-    kind: !f.kind,
     names: names.length > 1 && names.some((n) => !n.trim()),
   };
   const invalid = Object.values(missing).some(Boolean);
@@ -1523,13 +1521,6 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
         <Field label="Donation receipt no." hint="Optional for now">
           <Input value={f.receipt_number} onChange={(e) => set({ receipt_number: e.target.value })} />
         </Field>
-        <Field label="Seva" required error={shown && missing.kind ? "Choose the seva." : undefined}>
-          <Select value={f.kind} onChange={(v) => set({ kind: v })} placeholder="Choose…" ariaLabel="Seva">
-            <option value="brick">Brick seva</option>
-            <option value="square">Square foot seva</option>
-            <option value="mandir">Mandir nirmana seva</option>
-          </Select>
-        </Field>
         <Field label="Priority">
           <Select value={f.priority} onChange={(v) => set({ priority: v })} ariaLabel="Priority">
             <option value="high">High</option>
@@ -1540,7 +1531,7 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
         <Field label="Donation date" hint="Optional">
           <Input type="date" value={f.donated_on} onChange={(e) => set({ donated_on: e.target.value })} />
         </Field>
-        <NamesField names={names} amount={Number(f.amount)} onChange={setNames} label="Honoree name" hint="Optional - printed if given" showErrors={shown} />
+        <NamesField names={names} amount={Number(f.amount)} onChange={setNames} label="Name to print" hint="Optional - printed if given" showErrors={shown} />
       </div>
     </Modal>
   );
@@ -1690,9 +1681,15 @@ function BulkUpload({ onClose, onDone }: { onClose: () => void; onDone: (added: 
       />
       <div className="mb-4 space-y-2 text-sm text-ink-muted">
         <p>
-          Upload a CSV or Excel file. It needs the columns <b className="text-ink">Donor name, Phone, Amount, Seva</b>.
-          These are optional: <b className="text-ink">Honoree name, Receipt no., Priority, Date</b>. A missing or blank
-          priority becomes Medium. Only donations of Rs 1,500 or more are added.
+          Upload a CSV or Excel file. It needs the columns <b className="text-ink">Donor name, Phone, Amount</b>.
+          These are optional: <b className="text-ink">Name to print, Receipt no., Priority, Date</b>. A missing or blank
+          priority becomes Medium. Only donations of Rs 1,500 or more are added, and each is a brick.
+        </p>
+        <p>
+          Rs 1,500 is one brick. When one donor gave for several, keep them on one row and put every name in the{" "}
+          <b className="text-ink">Name to print</b> cell separated by a semicolon (for example <b className="text-ink">Ravi; Sita; Gopal</b>),
+          with the total in Amount (Rs 4,500 for those three). The amount is shared out and each name becomes its own brick.
+          Separate rows, one name each at Rs 1,500, work too.
         </p>
         <p>The file is checked first and nothing is added until you press the button.</p>
       </div>
@@ -1705,9 +1702,9 @@ function BulkUpload({ onClose, onDone }: { onClose: () => void; onDone: (added: 
           icon="download"
           onClick={() =>
             downloadSample("seva-wall-sample.csv", [
-              ["Donor Name", "Honoree Name", "Phone", "Amount", "Receipt No", "Seva", "Priority", "Date"],
-              ["Asha Rao", "Late Sri Rao", "9876543210", "1500", "", "Brick seva", "Medium", "21/10/2026"],
-              ["Bala Krishna", "", "9876543211", "5000", "HKMI/2026/1", "Square foot seva", "High", ""],
+              ["Donor Name", "Name to print", "Phone", "Amount", "Receipt No", "Priority", "Date"],
+              ["Asha Rao", "Late Sri Rao", "9876543210", "1500", "", "Medium", "21/10/2026"],
+              ["Bala Krishna", "Ravi; Sita; Gopal", "9876543211", "4500", "HKMI/2026/1", "High", ""],
             ])
           }
         >

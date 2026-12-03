@@ -441,7 +441,9 @@ async function main() {
   const noReceipt = await call('admin', 'POST', '/api/seva-wall', { donor_name: 'No Receipt', phone: '9222222222', amount: 1800, kind: 'square', priority: 'low' });
   check('the receipt number is optional', noReceipt.http, 201);
   check('the same record again is refused', (await call('admin', 'POST', '/api/seva-wall', { donor_name: 'no receipt', phone: '9222222222', amount: 1800, kind: 'square' })).http, 409);
-  check('it still needs a name, phone, amount and seva', (await call('admin', 'POST', '/api/seva-wall', { donor_name: 'x', phone: '9222222223', amount: 1800 })).http, 400);
+  check('it still needs a name, phone and amount', (await call('admin', 'POST', '/api/seva-wall', { donor_name: '', phone: '9222222223', amount: 1800 })).http, 400);
+  check('with no seva given it is a brick', (await call('admin', 'POST', '/api/seva-wall', { donor_name: 'x', phone: '9222222223', amount: 1800 })).http, 201);
+  await pool.query(`DELETE FROM seva_wall_items WHERE phone = '9222222223'`);
 
   console.log('\n--- bulk upload ---');
   const headers = ['Donor Name', 'Honoree', 'Mobile', 'Amount', 'Receipt No', 'Seva', 'Priority', 'Date'];
@@ -459,7 +461,7 @@ async function main() {
   const body = (dry: boolean, h = headers, rows = sheet) => ({ headers: h, rows, dry_run: dry });
   check('only an admin can bulk upload', (await call('caller', 'POST', '/api/seva-wall/bulk', body(true))).http, 403);
   const noCols = await call('admin', 'POST', '/api/seva-wall/bulk', body(true, ['Donor Name', 'Mobile'], [['a', '1']]));
-  check('a sheet missing columns says which', [noCols.http, noCols.missing], [400, ['Amount', 'Seva']]);
+  check('a sheet missing columns says which', [noCols.http, noCols.missing], [400, ['Amount']]);
   const before = (await pool.query(`SELECT COUNT(*)::int AS n FROM seva_wall_items WHERE donation_id IS NULL`)).rows[0].n;
   const dry = await call('admin', 'POST', '/api/seva-wall/bulk', body(true));
   check('a dry run counts what would happen', [dry.ready, dry.problems, dry.duplicates], [2, 3, 3]);
@@ -476,6 +478,18 @@ async function main() {
   const noPriority = await call('admin', 'POST', '/api/seva-wall/bulk', body(false, ['Name', 'Phone', 'Amount', 'Seva'], [['Plain Row', '9444444444', '2000', 'Mandir']]));
   check('a sheet with no priority column at all works, as medium', noPriority.added, 1);
   check('...and a Mandir row is Mandir', (await call('admin', 'GET', '/api/seva-wall?view=all&search=Plain')).rows[0].kind, 'mandir');
+  // One donor, several bricks: the names in one cell, or one row each.
+  const h3 = ['Donor Name', 'Name to print', 'Phone', 'Amount'];
+  const multiRow = await call('admin', 'POST', '/api/seva-wall/bulk', body(false, h3, [['Group One', 'Ravi; Sita; Gopal', '9811200001', '4500']]));
+  check('three names in one cell add three bricks', multiRow.added, 3);
+  const g1 = (await pool.query(`SELECT honoree_name, amount::float AS amount, kind FROM seva_wall_items WHERE phone = '9811200001' ORDER BY honoree_name`)).rows;
+  check('...Rs 1,500 each, as bricks, one per name', g1.map((x: any) => `${x.honoree_name}/${x.amount}/${x.kind}`), ['Gopal/1500/brick', 'Ravi/1500/brick', 'Sita/1500/brick']);
+  const tooMany = await call('admin', 'POST', '/api/seva-wall/bulk', body(true, h3, [['Group Two', 'A; B; C', '9811200002', '3000']]));
+  check('more names than the amount allows is a problem on that row', [tooMany.problems, tooMany.ready], [1, 0]);
+  const rows5 = [1, 2, 3, 4, 5].map((n) => ['Five Donor', `Name ${n}`, '9811200003', '1500']);
+  check('the same donor on five rows, one name each, adds all five', (await call('admin', 'POST', '/api/seva-wall/bulk', body(false, h3, rows5))).added, 5);
+  check('and sending them again adds none', (await call('admin', 'POST', '/api/seva-wall/bulk', body(false, h3, rows5))).added, 0);
+  await pool.query(`DELETE FROM seva_wall_items WHERE phone IN ('9811200001', '9811200002', '9811200003')`);
 
   console.log('\n--- Seva wall calls are tracked like every other call ---');
   const lead = async (phone: string) => (await pool.query(`SELECT id, status, assigned_to, call_attempts, next_follow_up_at, last_outcome FROM leads WHERE phone = $1`, [phone])).rows[0];
