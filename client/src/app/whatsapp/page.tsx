@@ -620,6 +620,32 @@ function ChatInner() {
     return () => document.removeEventListener("visibilitychange", on);
   }, [loadList, fetchDelta]);
 
+  const deleteMessage = useCallback(async (id: string) => {
+    if (!window.confirm("Delete this message from DRM? Its file is deleted too. It stays on the donor's own WhatsApp.")) return;
+    try {
+      await apiClient.delete(`/api/wa-chat/messages/${id}`);
+      setMsgs((l) => l.filter((x) => x.id !== id));
+      void loadList();
+    } catch (e) {
+      toast((e as Error).message, { tone: "danger" });
+    }
+  }, [loadList]);
+
+  const deleteChat = useCallback(async (c: Conv) => {
+    if (!window.confirm(`Delete the whole chat with ${c.name || c.phone} from DRM? All its messages and files are deleted. It stays on the donor's own WhatsApp.`)) return;
+    try {
+      await apiClient.delete(`/api/wa-chat/conversations/${c.id}`);
+      setActiveId(null);
+      activeRef.current = null;
+      setExtra(null);
+      setMsgs([]);
+      setConvs((l) => l.filter((x) => x.id !== c.id));
+      void loadList();
+    } catch (e) {
+      toast((e as Error).message, { tone: "danger" });
+    }
+  }, [loadList]);
+
   const openConv = useCallback(async (c: Conv) => {
     setActiveId(c.id);
     activeRef.current = c.id;
@@ -983,6 +1009,7 @@ function ChatInner() {
               ) : (
                 <span className="text-xs text-ink-faint">{current.assigned_name}</span>
               )}
+              {isAdmin && <Button size="xs" variant="ghost" className="text-danger" onClick={() => void deleteChat(current)} aria-label="Delete this chat" title="Delete this chat from DRM">Delete chat</Button>}
             </header>
             {profileOpen && (
               <WhatsAppDonorProfile
@@ -1023,6 +1050,7 @@ function ChatInner() {
                         {hasFile && <div className={m.body ? "mb-1.5" : ""}><Attachment m={m} onOpen={setLightbox} unknownSender={!out && !current.person_id} /></div>}
                         {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
                         <p className={`mt-0.5 flex items-center justify-end gap-1 text-[0.6875rem] ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>
+                          {isAdmin && <button type="button" onClick={() => void deleteMessage(m.id)} className="mr-1 underline opacity-80 hover:opacity-100" aria-label="Delete this message" title="Delete this message from DRM">Delete</button>}
                           {clockTime(m.created_at)} <Ticks m={m} />
                         </p>
                         {m.status === "failed" && (

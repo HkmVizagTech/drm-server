@@ -51,6 +51,7 @@ import { Icon } from "@/components/icons";
 import { downloadSample, readSpreadsheet, SPREADSHEET_ACCEPT, type ParsedSheet } from "@/lib/spreadsheet";
 import { toast } from "@/components/toast";
 import { readBase64, shrink } from "@/lib/brick-picture";
+import { NamesField, fitNames } from "@/components/seva-wall/names-field";
 
 export type WallView = "contact" | "print" | "all";
 type Kind = "brick" | "square" | "mandir";
@@ -1439,7 +1440,6 @@ export default function WallTable({ view }: { view: WallView }) {
 function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   const [f, setF] = useState({
     donor_name: "",
-    honoree_name: "",
     phone: "",
     amount: "",
     receipt_number: "",
@@ -1447,6 +1447,7 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
     priority: "medium",
     donated_on: "",
   });
+  const [names, setNames] = useState<string[]>([""]);
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1458,6 +1459,7 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
     phone: phone.length < 10,
     amount: !(Number(f.amount) >= 1500),
     kind: !f.kind,
+    names: names.length > 1 && names.some((n) => !n.trim()),
   };
   const invalid = Object.values(missing).some(Boolean);
 
@@ -1467,7 +1469,7 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
     setBusy(true);
     setError(null);
     try {
-      await apiClient.post("/api/seva-wall", { ...f, amount: Number(f.amount) });
+      await apiClient.post("/api/seva-wall", { ...f, amount: Number(f.amount), honoree_names: names.map((n) => n.trim()) });
       onAdded();
     } catch (e) {
       setError((e as Error).message);
@@ -1504,14 +1506,19 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
         <Field label="Donor name" required error={shown && missing.donor_name ? "Enter the donor name." : undefined}>
           <Input value={f.donor_name} onChange={(e) => set({ donor_name: e.target.value })} invalid={shown && missing.donor_name} />
         </Field>
-        <Field label="Honoree name" hint="Optional - printed if given">
-          <Input value={f.honoree_name} onChange={(e) => set({ honoree_name: e.target.value })} />
-        </Field>
         <Field label="Phone number" required error={shown && missing.phone ? "Enter the 10-digit number." : undefined}>
           <Input inputMode="numeric" value={f.phone} onChange={(e) => set({ phone: e.target.value })} invalid={shown && missing.phone} />
         </Field>
-        <Field label="Amount donated" required error={shown && missing.amount ? "Enter 1500 or more." : undefined}>
-          <Input inputMode="numeric" value={f.amount} onChange={(e) => set({ amount: e.target.value })} invalid={shown && missing.amount} />
+        <Field label="Amount donated" required hint="Rs 1,500 is one brick" error={shown && missing.amount ? "Enter 1500 or more." : undefined}>
+          <Input
+            inputMode="numeric"
+            value={f.amount}
+            onChange={(e) => {
+              set({ amount: e.target.value });
+              setNames((cur) => fitNames(cur, Number(e.target.value)));
+            }}
+            invalid={shown && missing.amount}
+          />
         </Field>
         <Field label="Donation receipt no." hint="Optional for now">
           <Input value={f.receipt_number} onChange={(e) => set({ receipt_number: e.target.value })} />
@@ -1533,6 +1540,7 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
         <Field label="Donation date" hint="Optional">
           <Input type="date" value={f.donated_on} onChange={(e) => set({ donated_on: e.target.value })} />
         </Field>
+        <NamesField names={names} amount={Number(f.amount)} onChange={setNames} label="Honoree name" hint="Optional - printed if given" showErrors={shown} />
       </div>
     </Modal>
   );

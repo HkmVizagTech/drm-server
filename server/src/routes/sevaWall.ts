@@ -573,54 +573,79 @@ async function insertRecord(q: Db, r: NewRecord, userId: string | null) {
   return res.rows[0].id as string;
 }
 
-router.post('/', allow(...MANAGE), async (req, res) => {
+/** One brick is WALL_MIN_AMOUNT; a donor can give for several, each with its own name to print. */
+const MAX_NAMES = 10;
+export function namesAllowed(amount: number): number {
+  return Math.max(1, Math.min(MAX_NAMES, Math.floor(amount / WALL_MIN_AMOUNT)));
+}
+
+/** The names sent with a record: `honoree_names` (a list), or the single `honoree_name` of older callers. */
+function namesOf(b: Record<string, unknown>): string[] {
+  const list = Array.isArray(b.honoree_names) ? b.honoree_names : [b.honoree_name ?? ''];
+  return list.map((x) => String(x ?? '').trim());
+}
+
+/** Add one record - or, when the donor gave for several bricks, one record per name, in a single go: all or none.
+    The amount is shared out evenly so the wall's total stays what was donated. The receipt number (if any) goes on
+    the first record, since a receipt number can only belong to one. */
+async function addRecords(req: Request, res: Response, opts: { namesRequired: boolean; label: string }) {
   const b = req.body ?? {};
+  const names = namesOf(b);
   const cleaned = cleanRecord({ ...b, priority: PRIORITIES.includes(String(b.priority) as never) ? b.priority : 'medium' });
   if (!cleaned.record) {
     const text = cleaned.error!;
     return res.status(400).json({ error: text[0].toUpperCase() + text.slice(1) + '.' });
   }
-  try {
-    const why = await duplicateOf(pool, cleaned.record, { againstDonations: false });
-    if (why) return res.status(409).json({ error: why[0].toUpperCase() + why.slice(1) + '.' });
-    res.status(201).json({ ref: await insertRecord(pool, cleaned.record, req.user?.userId ?? null) });
-  } catch (err) {
-    if ((err as { code?: string }).code === '23505') {
-      return res.status(409).json({ error: 'That receipt number is already on the wall.' });
-    }
-    console.error('seva-wall add error:', (err as Error).message);
-    res.status(500).json({ error: 'Could not add the record.' });
+  const base = cleaned.record;
+  const allowed = namesAllowed(base.amount);
+  if (names.length > allowed) {
+    return res.status(400).json({ error: `Rs ${base.amount} is enough for ${allowed} name${allowed > 1 ? 's' : ''} (Rs ${WALL_MIN_AMOUNT} each). Remove ${names.length - allowed} or raise the amount.` });
   }
-});
+  if (names.length > 1 && names.some((n) => !n)) return res.status(400).json({ error: 'Enter every name to print, or remove the empty one.' });
+  if (opts.namesRequired && !names[0]) return res.status(400).json({ error: "Enter the honoree's name - the name to print on the brick." });
 
-// A devotee adds a brick record: the honoree's name (what is printed) and the donation receipt
-// number are both required - the receipt is what ties the record to a real donation. Everything
-// else is checked as for any added record, and it joins the same list for the team.
-router.post('/devotee-record', allow('devotee'), requireFeature('bricks'), async (req, res) => {
-  const b = req.body ?? {};
-  if (!String(b.honoree_name ?? '').trim()) {
-    return res.status(400).json({ error: "Enter the honoree's name - the name to print on the brick." });
-  }
-  if (!String(b.receipt_number ?? '').trim()) {
-    return res.status(400).json({ error: 'Enter the donation receipt number.' });
-  }
-  const cleaned = cleanRecord({ ...b, priority: 'medium' });
-  if (!cleaned.record) {
-    const text = cleaned.error!;
-    return res.status(400).json({ error: text[0].toUpperCase() + text.slice(1) + '.' });
-  }
+  const n = Math.max(1, names.length);
+  const cents = Math.round(base.amount * 100);
+  const share = Math.floor(cents / n);
+  const records: NewRecord[] = Array.from({ length: n }, (_, i) => ({
+    ...base,
+    honoree_name: names[i] ?? '',
+    amount: (i === 0 ? cents - share * (n - 1) : share) / 100,
+    receipt_number: i === 0 ? base.receipt_number : '',
+  }));
+
+  const conn = await pool.connect();
   try {
-    const why = await duplicateOf(pool, cleaned.record, { againstDonations: false });
-    if (why) return res.status(409).json({ error: why[0].toUpperCase() + why.slice(1) + '.' });
-    res.status(201).json({ ref: await insertRecord(pool, cleaned.record, req.user?.userId ?? null) });
+    await conn.query('BEGIN');
+    for (const r of records) {
+      const why = await duplicateOf(conn, r, { againstDonations: false });
+      if (why) {
+        await conn.query('ROLLBACK');
+        return res.status(409).json({ error: why[0].toUpperCase() + why.slice(1) + '.' });
+      }
+    }
+    const refs: string[] = [];
+    for (const r of records) refs.push(await insertRecord(conn, r, req.user?.userId ?? null));
+    await conn.query('COMMIT');
+    res.status(201).json({ ref: refs[0], refs, added: refs.length });
   } catch (err) {
+    await conn.query('ROLLBACK').catch(() => undefined);
     if ((err as { code?: string }).code === '23505') {
       return res.status(409).json({ error: 'That receipt number is already on the wall.' });
     }
-    console.error('seva-wall devotee add error:', (err as Error).message);
+    console.error(`seva-wall ${opts.label} add error:`, (err as Error).message);
     res.status(500).json({ error: 'Could not add the record.' });
+  } finally {
+    conn.release();
   }
-});
+}
+
+router.post('/', allow(...MANAGE), (req, res) => addRecords(req, res, { namesRequired: false, label: 'admin' }));
+
+// A devotee adds a brick record: the honoree's name (what is printed) is required; the donation receipt number
+// is optional. One brick is Rs 1,500, so a bigger amount allows that many names (see addRecords). Everything
+// else is checked as for any added record, and it joins the same list for the team.
+router.post('/devotee-record', allow('devotee'), requireFeature('bricks'), (req, res) => addRecords(req, res, { namesRequired: true, label: 'devotee' }));
 
 // A devotee's own records: only what they added, with where each stands and, once the brick is printed
 // and its picture is added, the picture (to preview, and to send to the donor on WhatsApp). Nobody

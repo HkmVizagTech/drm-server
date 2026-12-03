@@ -9,6 +9,7 @@ import { Router, Request, Response } from 'express';
 import { timingSafeEqual } from 'crypto';
 import pool from '../db/pool';
 import { authenticate, authorize } from '../middleware/auth';
+import { deleteObject } from '../services/storage';
 import { addClient, publish } from '../services/waEvents';
 import { searchContacts, syncContacts, syncStatus } from '../services/whatsappContacts';
 import { importHistory, importStatus } from '../services/waHistoryImport';
@@ -330,6 +331,46 @@ router.get('/templates', async (req, res) => {
 const BLOCKED_MESSAGE = 'This file was blocked for safety. DRM only opens pictures, video, audio, PDF and ordinary documents.';
 
 // A picture or file in a chat, served by DRM (a private link the browser could not open on its own).
+/* Admin-only deletes. They remove the message or chat from DRM (and its stored files); the donor's own
+   WhatsApp is not touched. */
+async function dropFiles(keys: Array<string | null>) {
+  for (const k of keys) {
+    if (!k) continue;
+    if (k.startsWith('db:')) await pool.query(`DELETE FROM wa_media WHERE id::text = $1`, [k.slice(3)]).catch(() => undefined);
+    else await deleteObject(k).catch(() => undefined);
+  }
+}
+
+router.delete('/messages/:id', authorize('admin'), async (req, res) => {
+  if (!idOk(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  const r = await pool.query(`DELETE FROM wa_messages WHERE id = $1 RETURNING conversation_id, media_key`, [req.params.id]);
+  if (!r.rowCount) return res.status(404).json({ error: 'Not found' });
+  const convId = r.rows[0].conversation_id;
+  await dropFiles([r.rows[0].media_key]);
+  // The chat list shows the latest message, so point it at whatever is now the latest.
+  await pool.query(
+    `UPDATE wa_conversations c SET
+       last_message_at = l.created_at, last_message_dir = l.direction,
+       last_message_text = COALESCE(NULLIF(l.body, ''), '[' || l.msg_type || ']'), updated_at = NOW()
+     FROM (SELECT created_at, direction, body, msg_type FROM wa_messages WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 1) l
+     WHERE c.id = $1`, [convId]);
+  await pool.query(
+    `UPDATE wa_conversations SET last_message_at = NULL, last_message_dir = NULL, last_message_text = NULL, updated_at = NOW()
+     WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM wa_messages WHERE conversation_id = $1)`, [convId]);
+  publish({ t: 'conv', c: convId });
+  res.json({ ok: true });
+});
+
+router.delete('/conversations/:id', authorize('admin'), async (req, res) => {
+  if (!idOk(req.params.id)) return res.status(404).json({ error: 'Conversation not found' });
+  const keys = (await pool.query(`SELECT media_key FROM wa_messages WHERE conversation_id = $1 AND media_key IS NOT NULL`, [req.params.id])).rows.map((x) => x.media_key);
+  const r = await pool.query(`DELETE FROM wa_conversations WHERE id = $1`, [req.params.id]);
+  if (!r.rowCount) return res.status(404).json({ error: 'Conversation not found' });
+  await dropFiles(keys);
+  publish({ t: 'conv', c: String(req.params.id) });
+  res.json({ ok: true });
+});
+
 router.get('/messages/:id/media', async (req, res) => {
   if (!idOk(req.params.id)) return res.status(404).json({ error: 'Not found' });
   let m = (await pool.query(`SELECT media_key, media_mime, media_name, media_blocked FROM wa_messages WHERE id = $1`, [req.params.id])).rows[0];

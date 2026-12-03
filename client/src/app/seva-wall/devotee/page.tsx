@@ -1,13 +1,14 @@
 "use client";
 
-// Add record, for a devotee: the honoree's name (what is printed on the brick) and the donation
-// receipt number are both required. The record joins the same list the team works from.
+// Add record, for a devotee: the honoree's name (what is printed on the brick) and the amount are required;
+// the receipt number is optional. Rs 1,500 is one brick, so the amount decides how many names can be added. The record joins the same list the team works from.
 
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { currency, shortDate } from "@/lib/format";
 import { Alert, Badge, Button, EmptyState, Field, Input, Modal, Select, SegmentedControl, TableShell, Tbody, Td, Th, Thead } from "@/components/ui";
+import { NamesField, fitNames } from "@/components/seva-wall/names-field";
 import { WHATSAPP_PATH, digitsOf, thanksMessage } from "@/components/seva-wall/wall-table";
 
 type Kind = "brick" | "square" | "mandir";
@@ -101,11 +102,13 @@ function WhatsAppLink({ row }: { row: Mine }) {
   );
 }
 
-const EMPTY = { donor_name: "", honoree_name: "", phone: "", amount: "", receipt_number: "", kind: "", donated_on: "" };
+const EMPTY = { donor_name: "", phone: "", amount: "", receipt_number: "", kind: "", donated_on: "" };
+const NO_NAMES = [""];
 
 export default function DevoteeAddRecordPage() {
   const { user } = useAuth();
   const [f, setF] = useState(EMPTY);
+  const [names, setNames] = useState<string[]>(NO_NAMES);
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,9 +130,9 @@ export default function DevoteeAddRecordPage() {
   }, [user?.role, loadMine]);
 
   const phone = f.phone.replace(/\D/g, "");
+  const amountNum = Number(f.amount);
   const missing = {
-    honoree_name: !f.honoree_name.trim(),
-    receipt_number: !f.receipt_number.trim(),
+    honoree_name: names.some((n) => !n.trim()),
     donor_name: !f.donor_name.trim(),
     phone: phone.length < 10,
     amount: !(Number(f.amount) >= 1500),
@@ -146,15 +149,16 @@ export default function DevoteeAddRecordPage() {
     try {
       await apiClient.post("/api/seva-wall/devotee-record", {
         donor_name: f.donor_name.trim(),
-        honoree_name: f.honoree_name.trim(),
+        honoree_names: names.map((n) => n.trim()),
         phone,
         amount: f.amount,
         receipt_number: f.receipt_number.trim(),
         kind: f.kind,
         donated_on: f.donated_on,
       });
-      setAdded(f.honoree_name.trim());
+      setAdded(names.map((n) => n.trim()).join(", "));
       setF(EMPTY);
+      setNames(NO_NAMES);
       setShown(false);
       void loadMine();
     } catch (e) {
@@ -189,15 +193,21 @@ export default function DevoteeAddRecordPage() {
         <Field label="Donor phone number" required error={shown && missing.phone ? "Enter the 10-digit number." : undefined}>
           <Input inputMode="numeric" value={f.phone} onChange={(e) => set({ phone: e.target.value })} invalid={shown && missing.phone} />
         </Field>
-        <Field label="Name to print" required hint="Exactly as it should appear on the brick" error={shown && missing.honoree_name ? "Enter the name to print on the brick." : undefined}>
-          <Input value={f.honoree_name} onChange={(e) => set({ honoree_name: e.target.value })} invalid={shown && missing.honoree_name} />
+        <Field label="Amount donated" required hint="Rs 1,500 is one brick" error={shown && missing.amount ? "Enter 1500 or more." : undefined}>
+          <Input
+            inputMode="numeric"
+            value={f.amount}
+            onChange={(e) => {
+              set({ amount: e.target.value });
+              setNames((cur) => fitNames(cur, Number(e.target.value)));
+            }}
+            invalid={shown && missing.amount}
+          />
         </Field>
-        <Field label="Donation receipt no." required error={shown && missing.receipt_number ? "Enter the receipt number." : undefined}>
-          <Input value={f.receipt_number} onChange={(e) => set({ receipt_number: e.target.value })} invalid={shown && missing.receipt_number} />
+        <Field label="Donation receipt no." hint="Optional">
+          <Input value={f.receipt_number} onChange={(e) => set({ receipt_number: e.target.value })} />
         </Field>
-        <Field label="Amount donated" required error={shown && missing.amount ? "Enter 1500 or more." : undefined}>
-          <Input inputMode="numeric" value={f.amount} onChange={(e) => set({ amount: e.target.value })} invalid={shown && missing.amount} />
-        </Field>
+        <NamesField names={names} amount={amountNum} onChange={setNames} required hint="Exactly as it should appear on the brick" showErrors={shown} />
         <Field label="Seva" required error={shown && missing.kind ? "Choose the seva." : undefined}>
           <Select value={f.kind} onChange={(v) => set({ kind: v })} placeholder="Choose…" ariaLabel="Seva">
             <option value="brick">Brick seva</option>

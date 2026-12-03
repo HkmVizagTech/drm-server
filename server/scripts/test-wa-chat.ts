@@ -424,6 +424,30 @@ async function main() {
   s = await call('POST', `/api/wa-chat/conversations/${convId}/messages`, { text: 'hello' });
   check('without the account token it says so plainly', s.status === 503 && /FLAXXA_TOKEN|set up/.test(s.json.error), s.json);
 
+  console.log('\n--- admin delete ---');
+  {
+    const dc = (await call('POST', '/api/wa-chat/conversations', { phone: '9700000001' })).json.conversation.id;
+    const mk = async (dir: string, body: string, at: string, key: string | null = null) =>
+      (await pool.query(`INSERT INTO wa_messages (conversation_id, direction, msg_type, body, media_key, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, [dc, dir, key ? 'document' : 'text', body, key, at])).rows[0].id;
+    const mediaId = (await pool.query(`INSERT INTO wa_media (mime, bytes) VALUES ('application/pdf', 'x') RETURNING id`)).rows[0].id;
+    const m1 = await mk('inbound', 'first', '2026-01-01T10:00:00Z');
+    const m2 = await mk('inbound', '', '2026-01-01T11:00:00Z', `db:${mediaId}`);
+    check('a caller cannot delete a message', (await call('DELETE', `/api/wa-chat/messages/${m1}`, undefined, tok(CALLER, 'caller'))).status === 403);
+    check('a caller cannot delete a chat', (await call('DELETE', `/api/wa-chat/conversations/${dc}`, undefined, tok(CALLER, 'caller'))).status === 403);
+    check('a bad id is not found', (await call('DELETE', '/api/wa-chat/messages/nope')).status === 404);
+    check('admin deletes the latest message (with its file)', (await call('DELETE', `/api/wa-chat/messages/${m2}`)).status === 200);
+    check('the stored file is gone', (await pool.query(`SELECT 1 FROM wa_media WHERE id = $1`, [mediaId])).rowCount === 0);
+    const cv = (await pool.query(`SELECT last_message_text FROM wa_conversations WHERE id = $1`, [dc])).rows[0];
+    check('the chat list now shows the earlier message', cv.last_message_text === 'first', cv);
+    check('deleting it twice is not found', (await call('DELETE', `/api/wa-chat/messages/${m2}`)).status === 404);
+    await call('DELETE', `/api/wa-chat/messages/${m1}`);
+    check('an emptied chat has no last message', (await pool.query(`SELECT last_message_text FROM wa_conversations WHERE id = $1`, [dc])).rows[0].last_message_text === null);
+    const m3 = await mk('inbound', 'again', '2026-01-02T10:00:00Z');
+    check('admin deletes a whole chat', (await call('DELETE', `/api/wa-chat/conversations/${dc}`)).status === 200);
+    check('its messages are gone too', (await pool.query(`SELECT 1 FROM wa_messages WHERE id = $1`, [m3])).rowCount === 0);
+    check('deleting the chat twice is not found', (await call('DELETE', `/api/wa-chat/conversations/${dc}`)).status === 404);
+  }
+
   server.close();
   await pool.end();
   console.log(failures ? `\n${failures} failed` : '\nall passed');

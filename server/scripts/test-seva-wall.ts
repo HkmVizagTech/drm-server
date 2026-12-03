@@ -153,6 +153,12 @@ async function main() {
   check('below Rs 1,500 is refused', (await call('admin', 'POST', '/api/seva-wall', { ...good, amount: 1000 })).http, 400);
   check('needs a 10-digit phone', (await call('admin', 'POST', '/api/seva-wall', { ...good, phone: '123' })).http, 400);
   check('a receipt that is already a donation is refused', (await call('admin', 'POST', '/api/seva-wall', { ...good, receipt_number: 'r-1' })).http, 409);
+  const multiBody = { donor_name: 'Group Donor', phone: '9811100011', kind: 'brick', priority: 'low', receipt_number: '' };
+  check('admin: two names need at least Rs 3,000', (await call('admin', 'POST', '/api/seva-wall', { ...multiBody, amount: 2999, honoree_names: ['A', 'B'] })).http, 400);
+  const two = await call('admin', 'POST', '/api/seva-wall', { ...multiBody, amount: 3000, honoree_names: ['A', 'B'] });
+  check('admin: Rs 3,000 with two names adds two records', [two.http, two.added], [201, 2]);
+  check('admin: a record with no honoree name still works', (await call('admin', 'POST', '/api/seva-wall', { ...multiBody, phone: '9811100012', amount: 1500, honoree_names: [''] })).http, 201);
+  await pool.query(`DELETE FROM seva_wall_items WHERE phone IN ('9811100011', '9811100012')`);
   const added = await call('admin', 'POST', '/api/seva-wall', good);
   check('a complete record is added', added.http, 201);
   check('the same receipt twice is refused', (await call('admin', 'POST', '/api/seva-wall', good)).http, 409);

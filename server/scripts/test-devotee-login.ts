@@ -114,8 +114,29 @@ async function main() {
   check('not the seva wall list', r.status === 403, r);
   r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Donor', phone: '9222222222', amount: 2000, kind: 'brick', receipt_number: '' }, token);
   check('a record needs the honoree name', r.status === 400 && /honoree/i.test(r.body.error), r);
-  r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Donor', honoree_name: 'Sri Honoree', phone: '9222222222', amount: 2000, kind: 'brick', receipt_number: '' }, token);
-  check('and the receipt number', r.status === 400 && /receipt/i.test(r.body.error), r);
+  r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Donor', honoree_name: 'Sri Honoree', phone: '9222222299', amount: 2000, kind: 'brick', receipt_number: '' }, token);
+  check('but the receipt number is optional', r.status === 201 && !!r.body.ref, r);
+  const noReceipt = (await pool.query(`SELECT receipt_number FROM seva_wall_items WHERE id = $1`, [r.body.ref])).rows[0];
+  check('and is left empty', noReceipt.receipt_number === null, noReceipt);
+
+  // Rs 1,500 is one brick: the amount decides how many names a record may carry.
+  r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Multi', honoree_names: ['One', 'Two'], phone: '9211111111', amount: 1500, kind: 'brick' }, token);
+  check('Rs 1,500 cannot carry two names', r.status === 400 && /1 name/.test(r.body.error), r);
+  r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Multi', honoree_names: ['One', 'Two', 'Three'], phone: '9211111111', amount: 3000, kind: 'brick' }, token);
+  check('Rs 3,000 cannot carry three', r.status === 400 && /2 names/.test(r.body.error), r);
+  r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Multi', honoree_names: ['One', ''], phone: '9211111111', amount: 3000, kind: 'brick' }, token);
+  check('an empty second name is refused', r.status === 400, r);
+  r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Multi', honoree_names: ['One', 'Two'], phone: '9211111111', amount: 3000, kind: 'brick', receipt_number: 'R-MULTI' }, token);
+  check('Rs 3,000 with two names adds two bricks', r.status === 201 && r.body.added === 2, r);
+  const multi = (await pool.query(`SELECT honoree_name, amount::float AS amount, receipt_number FROM seva_wall_items WHERE phone = '9211111111' ORDER BY honoree_name`)).rows;
+  check('one record per name, Rs 1,500 each, receipt on the first', multi.length === 2 && multi.every((x) => x.amount === 1500) && multi[0].receipt_number === 'R-MULTI' && multi[1].receipt_number === null, multi);
+  r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Multi', honoree_names: ['One', 'Two'], phone: '9211111111', amount: 3000, kind: 'brick', receipt_number: 'R-MULTI2' }, token);
+  check('sending the same two again adds nothing', r.status === 409, r);
+  check('and leaves no half-added records', Number((await pool.query(`SELECT count(*) FROM seva_wall_items WHERE phone = '9211111111'`)).rows[0].count) === 2);
+  r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Odd', honoree_names: ['A', 'B'], phone: '9211111112', amount: 4001, kind: 'brick' }, token);
+  const odd = (await pool.query(`SELECT amount::float AS amount FROM seva_wall_items WHERE phone = '9211111112'`)).rows;
+  check('an uneven amount is shared out and still totals what was given', r.status === 201 && odd.reduce((t, x) => t + x.amount, 0) === 4001, odd);
+  await pool.query(`DELETE FROM seva_wall_items WHERE phone IN ('9222222299', '9211111111', '9211111112')`);
   r = await call('POST', '/api/seva-wall/devotee-record', { donor_name: 'Donor', honoree_name: 'Sri Honoree', phone: '9222222222', amount: 2000, kind: 'brick', receipt_number: 'R-1001' }, token);
   check('a complete record is added', r.status === 201 && !!r.body.ref, r);
   const row = (await pool.query(`SELECT honoree_name, receipt_number, created_by FROM seva_wall_items WHERE receipt_number = 'R-1001'`)).rows[0];
