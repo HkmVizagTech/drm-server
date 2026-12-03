@@ -911,9 +911,10 @@ function ChatInner() {
             </div>
           </div>
           {!newOpen && <SearchInput value={q} onChange={setQ} placeholder="Search your chats" />}
-          {!newOpen && <div className="grid grid-cols-4 gap-0.5 rounded-[10px] bg-neutral-200/70 p-0.5 text-xs">
+          {/* One row of filters that never wraps: five tabs do not fit a narrow list, so it scrolls sideways instead. */}
+          {!newOpen && <div role="tablist" aria-label="Filter chats" className="flex gap-1 overflow-x-auto rounded-[10px] bg-neutral-200/70 p-1 text-[0.8125rem] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {(["all", "unread", "mine", "unassigned", "campaign"] as const).map((f) => (
-              <button key={f} onClick={() => setFilter(f)} className={`rounded-[8px] px-2 py-1.5 font-medium capitalize transition-all ${filter === f ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"}`}>
+              <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={`min-h-9 shrink-0 whitespace-nowrap rounded-[8px] px-3.5 py-1.5 font-medium capitalize transition-all ${filter === f ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"}`}>
                 {f}
               </button>
             ))}
