@@ -110,6 +110,73 @@ export function checkOutboundMedia(bytes: Buffer, claimedMime: string, filename:
   return { ok: true, kind: rule.kind, mime, filename: clean };
 }
 
+/* ------------------------------------------------------------- inbound safety */
+
+/**
+ * Files a donor sends are untrusted. A zip, a program, a script or a macro document is how a chat gets a
+ * computer infected, and DRM has no reason to keep one or hand one to anybody. Only pictures, video, audio,
+ * PDF, plain text and ordinary Office documents are kept and served; everything else is refused, whatever
+ * type the sender claims. The checks go by the bytes and the file name, never by the claimed type alone.
+ */
+const SAFE_INBOUND_MIMES = new Set([
+  'image/jpeg', 'image/png', 'image/webp',
+  'video/mp4', 'video/3gpp', 'video/quicktime',
+  'audio/mpeg', 'audio/ogg', 'audio/aac', 'audio/mp4', 'audio/amr', 'audio/webm',
+  'application/pdf', 'text/plain', 'text/csv',
+  'application/msword', 'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+]);
+const OOXML_EXT: Record<string, string> = {
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+};
+/** Never kept, whatever the type says: archives, programs, scripts, shortcuts, web pages, macro documents. */
+const DANGEROUS_EXT = new Set([
+  'zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'cab', 'iso', 'img', 'dmg', 'jar', 'apk', 'xapk', 'ipa', 'aab',
+  'exe', 'msi', 'msix', 'dll', 'sys', 'scr', 'com', 'pif', 'bat', 'cmd', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'hta', 'lnk', 'url', 'reg', 'inf',
+  'sh', 'bash', 'py', 'pl', 'rb', 'php', 'jsp', 'asp', 'aspx', 'cpl', 'msc', 'msp', 'gadget', 'appx', 'application', 'deb', 'rpm', 'bin', 'run',
+  'html', 'htm', 'xhtml', 'svg', 'xml', 'swf', 'chm', 'one', 'iqy', 'slk',
+  'docm', 'dotm', 'xlsm', 'xltm', 'xlam', 'pptm', 'potm', 'ppam', 'ppsm', 'sldm',
+]);
+
+export type InboundVerdict = { ok: true; mime: string } | { ok: false; reason: string };
+
+/** Is this received file safe to keep and to show? Decided from the bytes and the file name. */
+export function inboundVerdict(bytes: Buffer, claimedMime: string, filename: string): InboundVerdict {
+  const name = String(filename || '').toLowerCase();
+  // Every extension in the name counts: "photo.jpg.zip" is caught by its last part, "report.exe.pdf" by the earlier one.
+  const parts = name.split('.').slice(1).map((e) => e.trim());
+  if (parts.some((e) => DANGEROUS_EXT.has(e))) return { ok: false, reason: 'blocked file type' };
+  const head = bytes.subarray(0, 8);
+  const h = head.toString('latin1');
+  if (h.startsWith('MZ')) return { ok: false, reason: 'a program' };
+  if (head[0] === 0x7f && h.slice(1, 4) === 'ELF') return { ok: false, reason: 'a program' };
+  if (h.startsWith('#!')) return { ok: false, reason: 'a script' };
+  if (h.startsWith('Rar!') || (head[0] === 0x37 && head[1] === 0x7a && head[2] === 0xbc && head[3] === 0xaf) || (head[0] === 0x1f && head[1] === 0x8b)) {
+    return { ok: false, reason: 'an archive' };
+  }
+  // Mach-O / Java class files.
+  if ((head[0] === 0xca && head[1] === 0xfe && head[2] === 0xba && head[3] === 0xbe) || (head[0] === 0xcf && head[1] === 0xfa && head[2] === 0xed && head[3] === 0xfe)) {
+    return { ok: false, reason: 'a program' };
+  }
+  const claimed = String(claimedMime || '').toLowerCase().split(';')[0].trim();
+  const mime = sniffMime(bytes) ?? claimed;
+  if (!SAFE_INBOUND_MIMES.has(mime)) return { ok: false, reason: 'blocked file type' };
+  const isZip = h.startsWith('PK');
+  const ooxml = OOXML_EXT[mime];
+  if (ooxml) {
+    // An Office file is a zip inside; it must say so and be named like one - a zip wearing its coat is refused.
+    if (!isZip || !parts.length || parts[parts.length - 1] !== ooxml) return { ok: false, reason: 'blocked file type' };
+  } else if (isZip) {
+    return { ok: false, reason: 'an archive' };
+  }
+  if ((mime === 'text/plain' || mime === 'text/csv') && bytes.subarray(0, 2048).includes(0)) return { ok: false, reason: 'blocked file type' };
+  return { ok: true, mime };
+}
+
 /* ---------------------------------------------------------------- provider */
 
 export type SendResult =
@@ -344,11 +411,19 @@ async function downloadInbound(url: string): Promise<{ bytes: Buffer; type: stri
 
 /** Copy a donor's picture/file into DRM's own storage. Never throws; the message keeps its source link to retry. */
 export async function persistInboundMedia(messageId: string): Promise<boolean> {
-  const m = (await pool.query(`SELECT media_src_url, media_mime, media_name, media_key FROM wa_messages WHERE id = $1`, [messageId])).rows[0];
-  if (!m || m.media_key || !m.media_src_url) return !!m?.media_key;
+  const m = (await pool.query(`SELECT media_src_url, media_mime, media_name, media_key, media_blocked FROM wa_messages WHERE id = $1`, [messageId])).rows[0];
+  if (!m || m.media_blocked || m.media_key || !m.media_src_url) return !!m?.media_key;
   try {
     const { bytes, type } = await downloadInbound(m.media_src_url);
-    const mime = (sniffMime(bytes) || m.media_mime || type || 'application/octet-stream').split(';')[0];
+    const claimed = (m.media_mime || type || 'application/octet-stream').split(';')[0];
+    const verdict = inboundVerdict(bytes, claimed, m.media_name || '');
+    if (!verdict.ok) {
+      // Not kept, and the link is dropped so nothing fetches it again. The message stays, marked blocked.
+      await pool.query(`UPDATE wa_messages SET media_blocked = TRUE, media_src_url = NULL, media_key = NULL WHERE id = $1`, [messageId]);
+      console.warn(`wa inbound file blocked (${verdict.reason}): ${String(m.media_name || '').slice(0, 80)}`);
+      return false;
+    }
+    const mime = verdict.mime;
     const key = await saveMedia(bytes, mime, m.media_name || 'file');
     if (!key) return false;
     await pool.query(`UPDATE wa_messages SET media_key = $2, media_mime = $3, media_size = $4 WHERE id = $1`, [messageId, key, mime, bytes.length]);

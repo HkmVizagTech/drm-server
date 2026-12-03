@@ -50,6 +50,8 @@ interface Msg {
   error: string | null;
   created_at: string;
   has_media: boolean;
+  /** DRM refused to keep this file (a zip, a program, a script ...). */
+  media_blocked?: boolean;
   sent_by_name: string | null;
   wall_share_url?: string | null;
 }
@@ -167,38 +169,95 @@ function PhotoViewer({ url, onClose }: { url: string; onClose: () => void }) {
   );
 }
 
+/** How big a file is, for the "click to load" card. */
+const sizeText = (bytes: number | null) => (bytes ? (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`) : "");
+const KIND_WORD: Record<string, string> = { image: "Picture", sticker: "Sticker", video: "Video", audio: "Voice message" };
+const BLOCKED_TEXT = "DRM does not open this kind of file, because it can carry a virus. Ask the donor to send a picture or a PDF.";
+
+/**
+ * A file from a donor. NOTHING is fetched, shown or saved until the person clicks it: a chat can carry a file
+ * meant to harm the computer that opens it, so scrolling past one must do nothing. A picture, video or voice
+ * note loads in the page when clicked; any other file is saved only when clicked. DRM's server also refuses
+ * zips, programs, scripts and macro documents outright - those show here as blocked and cannot be opened.
+ */
 function Attachment({ m, onOpen }: { m: Msg; onOpen: (url: string) => void }) {
   const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let made: string | null = null;
-    let dead = false;
-    apiClient
-      .getBlob(`/api/wa-chat/messages/${m.id}/media`)
-      .then((b) => {
-        if (dead) return;
-        made = URL.createObjectURL(b);
-        setUrl(made);
-      })
-      .catch(() => !dead && setFailed(true));
-    return () => {
-      dead = true;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [m.id]);
-  if (failed) return <p className="flex items-center gap-1.5 text-xs italic text-ink-faint"><Icon name="alert" size={13} /> This file is no longer available.</p>;
-  if (!url) return <div className="h-40 w-56 max-w-full animate-pulse rounded-lg bg-black/5" />;
-  if (m.msg_type === "image" || m.msg_type === "sticker")
+  const [state, setState] = useState<"idle" | "loading" | "failed" | "blocked">(m.media_blocked ? "blocked" : "idle");
+  const [why, setWhy] = useState<string | null>(null);
+  const made = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      if (made.current) URL.revokeObjectURL(made.current);
+    },
+    []
+  );
+  const shows = ["image", "sticker", "video", "audio"].includes(m.msg_type);
+
+  async function load() {
+    setState("loading");
+    setWhy(null);
+    try {
+      const b = await apiClient.getBlob(`/api/wa-chat/messages/${m.id}/media`);
+      if (made.current) URL.revokeObjectURL(made.current);
+      made.current = URL.createObjectURL(b);
+      if (shows) {
+        setUrl(made.current);
+      } else {
+        // A document: saved now, because the person asked for it.
+        const a = document.createElement("a");
+        a.href = made.current;
+        a.download = (m.media_name || "file").replace(/[^\w.\- ]/g, "_");
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      setState("idle");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      if (/blocked for safety/i.test(msg)) {
+        setWhy(msg);
+        setState("blocked");
+      } else {
+        setState("failed");
+      }
+    }
+  }
+
+  if (state === "blocked")
+    return (
+      <p className="flex items-start gap-1.5 rounded-lg bg-danger-wash px-3 py-2 text-[0.8125rem] text-danger">
+        <Icon name="alert" size={15} className="mt-0.5 flex-none" />
+        <span>
+          <span className="block font-semibold">{m.media_name || "File"} was blocked</span>
+          <span className="block">{why || BLOCKED_TEXT}</span>
+        </span>
+      </p>
+    );
+  if (state === "failed") return <p className="flex items-center gap-1.5 text-xs italic text-ink-faint"><Icon name="alert" size={13} /> This file is no longer available.</p>;
+
+  if (url && (m.msg_type === "image" || m.msg_type === "sticker"))
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={url} alt={m.body || "Picture"} onClick={() => onOpen(url)} className="max-h-80 w-full max-w-xs cursor-zoom-in rounded-lg object-cover" />;
-  if (m.msg_type === "video") return <video src={url} controls className="max-h-80 max-w-xs rounded-lg" />;
-  if (m.msg_type === "audio") return <audio src={url} controls className="max-w-full" />;
+  if (url && m.msg_type === "video") return <video src={url} controls preload="metadata" className="max-h-80 max-w-xs rounded-lg" />;
+  if (url && m.msg_type === "audio") return <audio src={url} controls preload="metadata" className="max-w-full" />;
+
   return (
-    <a href={url} download={m.media_name || "file"} className="flex items-center gap-3 rounded-lg bg-black/5 px-3 py-2.5 text-sm text-ink hover:bg-black/10">
-      <span className="grid h-9 w-9 flex-none place-items-center rounded-md bg-white text-brand-700"><Icon name="file" size={18} /></span>
-      <span className="min-w-0"><span className="block truncate font-medium">{m.media_name || "Document"}</span>
-      {m.media_size ? <span className="text-xs text-ink-faint">{Math.max(1, Math.round(m.media_size / 1024))} KB · tap to download</span> : null}</span>
-    </a>
+    <button
+      type="button"
+      onClick={() => void load()}
+      disabled={state === "loading"}
+      className="flex w-full max-w-xs items-center gap-3 rounded-lg bg-black/5 px-3 py-2.5 text-left text-sm text-ink hover:bg-black/10 disabled:opacity-70"
+    >
+      <span className="grid h-10 w-10 flex-none place-items-center rounded-md bg-white text-brand-700">
+        <Icon name={shows ? "image" : "file"} size={18} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{shows ? KIND_WORD[m.msg_type] : m.media_name || "Document"}</span>
+        <span className="block text-xs text-ink-faint">
+          {state === "loading" ? "Checking and loading…" : `${sizeText(m.media_size) ? `${sizeText(m.media_size)} · ` : ""}${shows ? "Click to view" : "Click to download"}`}
+        </span>
+      </span>
+    </button>
   );
 }
 

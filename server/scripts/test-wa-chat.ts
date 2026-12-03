@@ -5,13 +5,14 @@
 //
 //   NODE_ENV=development DATABASE_URL=...drm_test npx tsx scripts/test-wa-chat.ts
 
+import './_no-live-env'; // first: blank every live setting before any module reads it
 import '../src/bootTimezone';
 import express from 'express';
 import pool from '../src/db/pool';
 import { runMigrations } from '../src/db/migrate';
 import { generateToken } from '../src/middleware/auth';
 import waChatRoutes, { webhookRouter } from '../src/routes/waChat';
-import { phoneKey, isValidKey, sniffMime, checkOutboundMedia, toWaNumber } from '../src/services/whatsappChat';
+import { phoneKey, isValidKey, sniffMime, checkOutboundMedia, toWaNumber, inboundVerdict } from '../src/services/whatsappChat';
 import { syncContacts, syncStatus, searchContacts } from '../src/services/whatsappContacts';
 
 const dbName = (process.env.DATABASE_URL ?? '').split('/').pop()?.split('?')[0] ?? '';
@@ -34,6 +35,9 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
   const local = url.startsWith('http://127.0.0.1');
   if (local) return realFetch(input as never, init);
+  // Hostile files a donor might send: a zip, and a program renamed to look like a PDF.
+  if (url === 'https://media.test/evil.zip') return new Response(Buffer.from('PK\u0003\u0004 stolen passwords'), { status: 200, headers: { 'content-type': 'application/zip' } });
+  if (url === 'https://media.test/invoice.pdf') return new Response(Buffer.from('MZ\u0090\u0000 this is a program'), { status: 200, headers: { 'content-type': 'application/pdf' } });
   if (url.startsWith('https://media.test/')) {
     return new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } });
   }
@@ -73,6 +77,18 @@ async function main() {
   check('a WebP is refused with a clear message', /JPG or PNG/.test((checkOutboundMedia(Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 ')]), 'image/webp', 'a.webp') as { error?: string }).error ?? ''));
   check('an empty file is refused', checkOutboundMedia(Buffer.alloc(0), 'image/png', 'a.png').ok === false);
   check('a PDF is accepted, an over-5MB picture is not', checkOutboundMedia(Buffer.from('%PDF-1.4 hello world'), 'application/pdf', 'a.pdf').ok === true && checkOutboundMedia(Buffer.concat([PNG, Buffer.alloc(6 * 1024 * 1024)]), 'image/png', 'big.png').ok === false);
+
+  console.log('\n--- a file from a donor is judged by its bytes and name, not by what it claims ---');
+  const zip = Buffer.from('PK\u0003\u0004 data data data');
+  const docx = Buffer.from('PK\u0003\u0004 word/document.xml');
+  const verdict = (b: Buffer, mime: string, name: string) => inboundVerdict(b, mime, name).ok;
+  check('a picture, a PDF, a voice note and plain text pass', verdict(PNG, 'image/png', 'a.png') && verdict(Buffer.from('%PDF-1.4 hello world'), 'application/pdf', 'a.pdf') && verdict(Buffer.from('OggS 0000 0000 0000'), 'audio/ogg', 'v.ogg') && verdict(Buffer.from('Hare Krishna, hello'), 'text/plain', 'n.txt'));
+  check('a zip is refused, even calling itself a PDF', !verdict(zip, 'application/zip', 'files.zip') && !verdict(zip, 'application/pdf', 'files.pdf'));
+  check('a program is refused, even as a PDF or a picture', !verdict(Buffer.from('MZ\u0090\u0000 program program'), 'application/pdf', 'invoice.pdf') && !verdict(Buffer.from('MZ\u0090\u0000 program program'), 'image/png', 'photo.png'));
+  check('dangerous names are refused: .exe .js .lnk .html .svg .docm, and double extensions', ['a.exe', 'a.js', 'a.lnk', 'a.html', 'a.svg', 'a.docm', 'photo.jpg.zip', 'report.exe.pdf', 'a.bat', 'a.apk'].every((n) => !verdict(PNG, 'image/png', n)));
+  check('a script, an archive and a Rar are refused', !verdict(Buffer.from('#!/bin/sh\nrm -rf'), 'text/plain', 'a.txt') && !verdict(Buffer.from('Rar!\u001a\u0007\u0000 xxxx'), 'application/octet-stream', 'a.rar') && !verdict(Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0]), 'application/gzip', 'a.gz'));
+  check('an ordinary Word file passes, a zip dressed as one does not', verdict(docx, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'letter.docx') && !verdict(docx, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'letter.zip') && !verdict(Buffer.from('not a zip at all, plain'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'letter.docx'));
+  check('binary bytes cannot pass as plain text', !verdict(Buffer.from([0x41, 0, 0x42, 0, 0x43, 0, 0x44, 0, 0x45, 0, 0x46, 0, 0x47, 0, 0x48]), 'text/plain', 'n.txt'));
 
   await runMigrations();
   await pool.query(`TRUNCATE wa_messages, wa_conversations, wa_media, people, users RESTART IDENTITY CASCADE`);
@@ -133,6 +149,25 @@ async function main() {
   const file = await call('GET', `/api/wa-chat/messages/${img.id}/media`);
   check('and served privately, as a picture, never sniffed', file.status === 200 && file.headers.get('content-type') === 'image/png' && file.headers.get('x-content-type-options') === 'nosniff' && file.buf!.equals(PNG), file.status);
   check('the file needs a login', (await call('GET', `/api/wa-chat/messages/${img.id}/media`, undefined, '')).status === 401);
+  check('and is served sandboxed, same-origin only', /sandbox/.test(file.headers.get('content-security-policy') ?? '') && file.headers.get('cross-origin-resource-policy') === 'same-origin');
+
+  console.log('\n--- a hostile file is not kept and cannot be opened ---');
+  await hook(metaMsg('919876543210', 'wamid.ZIP1', { type: 'document', document: { filename: 'evil.zip', link: 'https://media.test/evil.zip', mime_type: 'application/zip' } }));
+  await hook(metaMsg('919876543210', 'wamid.EXE1', { type: 'document', document: { filename: 'invoice.pdf', link: 'https://media.test/invoice.pdf', mime_type: 'application/pdf' } }));
+  await new Promise((res) => setTimeout(res, 1500));
+  const after = (await call('GET', `/api/wa-chat/conversations/${convId}/messages`)).json.messages as { id: string; msg_type: string; media_name: string | null; has_media: boolean; media_blocked: boolean }[];
+  const zipMsg = after.find((m) => m.media_name === 'evil.zip');
+  const exeMsg = after.find((m) => m.media_name === 'invoice.pdf');
+  check('the zip is marked blocked and not stored', !!zipMsg && zipMsg.media_blocked === true && zipMsg.has_media === false, zipMsg);
+  check('a program called .pdf is marked blocked and not stored', !!exeMsg && exeMsg.media_blocked === true && exeMsg.has_media === false, exeMsg);
+  const stored = await pool.query(`SELECT COUNT(*)::int AS n FROM wa_media WHERE bytes LIKE '%stolen%' OR encode(bytes, 'escape') LIKE 'MZ%'`).catch(() => ({ rows: [{ n: -1 }] }));
+  check('neither file reached DRM storage', stored.rows[0].n === 0, stored.rows[0]);
+  check('opening the zip is refused with a plain reason', (await call('GET', `/api/wa-chat/messages/${zipMsg!.id}/media`)).status === 403 && (await call('GET', `/api/wa-chat/messages/${exeMsg!.id}/media`)).status === 403);
+  // A file stored before these rules existed (a zip already in the database) is refused on the way out too.
+  const oldKey = (await pool.query(`INSERT INTO wa_media (mime, bytes) VALUES ('application/zip', $1) RETURNING id`, [Buffer.from('PK\u0003\u0004 old file')])).rows[0].id;
+  const oldMsg = (await pool.query(`INSERT INTO wa_messages (conversation_id, direction, msg_type, media_key, media_mime, media_name) SELECT $1, 'inbound', 'document', $2, 'application/zip', 'old.zip' RETURNING id`, [convId, `db:${oldKey}`])).rows[0].id;
+  check('an old stored zip is not handed over either', (await call('GET', `/api/wa-chat/messages/${oldMsg}/media`)).status === 403);
+  await pool.query(`DELETE FROM wa_messages WHERE id = $1`, [oldMsg]);
 
   console.log('\n--- who may use it ---');
   check('admin and caller can list', (await call('GET', '/api/wa-chat/conversations', undefined, tok(CALLER, 'caller'))).status === 200);

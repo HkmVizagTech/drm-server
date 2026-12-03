@@ -3168,6 +3168,8 @@ CREATE TABLE IF NOT EXISTS wa_messages (
   status_at TIMESTAMPTZ NOT NULL DEFAULT NOW()   -- when the status last changed: the live refresh asks for what changed since
 );
 ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS status_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+-- A file a donor sent that DRM refused to keep (zip, program, script, macro document ...): see inboundVerdict.
+ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS media_blocked BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_wa_msg_wamid ON wa_messages (wamid) WHERE wamid IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_wa_msg_client_ref ON wa_messages (conversation_id, client_ref) WHERE client_ref IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_wa_msg_conv ON wa_messages (conversation_id, created_at DESC);

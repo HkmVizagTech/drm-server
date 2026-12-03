@@ -20,6 +20,7 @@ import {
   ingestWebhook,
   loadMedia,
   persistInboundMedia,
+  inboundVerdict,
   phoneKey,
   isValidKey,
   providerFor,
@@ -211,7 +212,7 @@ router.get('/conversations/:id/messages', async (req, res) => {
   if (!c) return res.status(404).json({ error: 'Conversation not found' });
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
   const cols = `m.id, m.direction, m.msg_type, m.body, m.media_mime, m.media_name, m.media_size, m.template_name, m.status, m.error,
-                m.created_at, m.delivered_at, m.read_at, (m.media_key IS NOT NULL) AS has_media, (m.media_src_url IS NOT NULL) AS media_pending_src,
+                m.created_at, m.delivered_at, m.read_at, (m.media_key IS NOT NULL) AS has_media, m.media_blocked, (m.media_src_url IS NOT NULL) AS media_pending_src,
                 u.name AS sent_by_name, wi.share_token AS wall_share_token`;
   const from = `FROM wa_messages m LEFT JOIN users u ON u.id = m.sent_by LEFT JOIN seva_wall_items wi ON wi.id = m.wall_item_id WHERE m.conversation_id = $1`;
   let rows;
@@ -326,23 +327,32 @@ router.get('/templates', async (req, res) => {
   }
 });
 
+const BLOCKED_MESSAGE = 'This file was blocked for safety. DRM only opens pictures, video, audio, PDF and ordinary documents.';
+
 // A picture or file in a chat, served by DRM (a private link the browser could not open on its own).
 router.get('/messages/:id/media', async (req, res) => {
   if (!idOk(req.params.id)) return res.status(404).json({ error: 'Not found' });
-  let m = (await pool.query(`SELECT media_key, media_mime, media_name FROM wa_messages WHERE id = $1`, [req.params.id])).rows[0];
+  let m = (await pool.query(`SELECT media_key, media_mime, media_name, media_blocked FROM wa_messages WHERE id = $1`, [req.params.id])).rows[0];
   if (!m) return res.status(404).json({ error: 'Not found' });
+  if (m.media_blocked) return res.status(403).json({ error: BLOCKED_MESSAGE });
   if (!m.media_key) {
     // The copy failed when the message arrived; try once more from the provider's link.
-    if (await persistInboundMedia(req.params.id)) {
-      m = (await pool.query(`SELECT media_key, media_mime, media_name FROM wa_messages WHERE id = $1`, [req.params.id])).rows[0];
-    }
+    await persistInboundMedia(req.params.id);
+    m = (await pool.query(`SELECT media_key, media_mime, media_name, media_blocked FROM wa_messages WHERE id = $1`, [req.params.id])).rows[0];
+    if (m?.media_blocked) return res.status(403).json({ error: BLOCKED_MESSAGE });
     if (!m?.media_key) return res.status(404).json({ error: 'This file is no longer available.' });
   }
   const bytes = await loadMedia(m.media_key);
   if (!bytes) return res.status(404).json({ error: 'This file is no longer available.' });
-  const inline = /^(image\/(jpeg|png|webp)|video\/|audio\/|application\/pdf)/.test(m.media_mime || '');
-  res.setHeader('Content-Type', m.media_mime || 'application/octet-stream');
+  // Checked again on the way out, so a file stored before these rules (a zip, a program) is never handed over.
+  const verdict = inboundVerdict(bytes, m.media_mime || '', m.media_name || '');
+  if (!verdict.ok) return res.status(403).json({ error: BLOCKED_MESSAGE });
+  // Shown inside the page only for pictures, video and audio; everything else is a download the person asks for.
+  const inline = /^(image\/(jpeg|png|webp)|video\/|audio\/)/.test(verdict.mime);
+  res.setHeader('Content-Type', verdict.mime);
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   res.setHeader('Cache-Control', 'private, max-age=3600');
   res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${String(m.media_name || 'file').replace(/[^\w.\- ]/g, '_')}"`);
   res.send(bytes);
