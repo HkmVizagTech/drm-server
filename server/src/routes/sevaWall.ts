@@ -118,7 +118,9 @@ const VIEW_STATUSES: Record<View, string[] | null> = {
   print: ['to_print', 'needs_reprint'],
   contact: ['in_review', 'sent'],
 };
-const STAGES = ['due', 'to_call', 'called', 'sent', 'uploaded'] as const;
+const STAGES = ['due', 'to_call', 'called', 'failed', 'sent', 'uploaded'] as const;
+/** A brick whose WhatsApp could not reach the donor and is still waiting for another way (see schema.sql). */
+const WA_FAILED = `(w.status = 'in_review' AND w.whatsapp_failed_at IS NOT NULL AND w.whatsapp_sent_at IS NULL)`;
 
 /** Which views a role may open, and which one it gets by default. */
 function viewsFor(role: UserRole): { allowed: View[]; fallback: View } {
@@ -155,7 +157,7 @@ const derivedSql = (cut = true) => `
          COALESCE(i.status, 'to_print')::text        AS status,
          i.review_note, i.reviewed_at, i.called_at, i.called_by, i.sent_at, i.sent_by, i.share_token,
          COALESCE(i.call_attempts, 0) AS call_attempts, i.last_call_outcome, i.last_call_note, i.last_call_at, i.follow_up_on,
-         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by
+         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note
     FROM live_donations d
     JOIN live_people p ON p.id = d.person_id
     LEFT JOIN seva_wall_items i ON i.donation_id = d.id
@@ -170,7 +172,7 @@ const MANUAL = `
          i.kind::text, COALESCE(i.donated_on::timestamptz, i.created_at),
          i.priority::text, i.status::text, i.review_note, i.reviewed_at, i.called_at, i.called_by, i.sent_at, i.sent_by, i.share_token,
          i.call_attempts, i.last_call_outcome, i.last_call_note, i.last_call_at, i.follow_up_on,
-         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by
+         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note
     FROM seva_wall_items i
    WHERE i.donation_id IS NULL`;
 
@@ -256,8 +258,12 @@ router.get('/', allow(...LOOK), async (req, res) => {
     );
   }
   if (stage === 'due') where.push(`w.status = 'in_review' AND w.follow_up_on <= CURRENT_DATE`);
-  if (stage === 'to_call' || uploadedTab) where.push(`w.status = 'in_review' AND w.called_at IS NULL`);
-  if (stage === 'called') where.push(`w.status = 'in_review' AND w.called_at IS NOT NULL`);
+  // "Not reached yet" and "Called - not sent" leave out a brick whose WhatsApp failed: it has its own tab.
+  if (stage === 'to_call') where.push(`w.status = 'in_review' AND w.called_at IS NULL AND NOT ${WA_FAILED}`);
+  // The printer's "Uploaded" is about the picture, not WhatsApp: a failed WhatsApp does not take it off their list.
+  if (uploadedTab) where.push(`w.status = 'in_review' AND w.called_at IS NULL`);
+  if (stage === 'called') where.push(`w.status = 'in_review' AND w.called_at IS NOT NULL AND NOT ${WA_FAILED}`);
+  if (stage === 'failed') where.push(WA_FAILED);
   if (stage === 'sent') where.push(`w.status = 'sent'`);
   // The filters on screen other than the tab (seva, priority, devotee, picture uploaded, search). Used for
   // the list AND the tab counts, so a count is what that tab shows with these filters ("Uploaded yesterday"
@@ -358,10 +364,10 @@ router.get('/', allow(...LOOK), async (req, res) => {
         const tv: unknown[] = [];
         const tw = screenFilters(tv);
         return pool.query(
-          `SELECT w.status, (w.called_at IS NOT NULL) AS called, COUNT(*)::int AS n,
+          `SELECT w.status, (w.called_at IS NOT NULL) AS called, ${WA_FAILED} AS failed, COUNT(*)::int AS n,
                   COUNT(*) FILTER (WHERE w.awaiting_reply_at IS NOT NULL)::int AS asked,
                   COUNT(*) FILTER (WHERE w.follow_up_on <= CURRENT_DATE)::int AS due
-             FROM ${wallSql()} ${tw.length ? `WHERE ${tw.join(' AND ')}` : ''} GROUP BY 1, 2`,
+             FROM ${wallSql()} ${tw.length ? `WHERE ${tw.join(' AND ')}` : ''} GROUP BY 1, 2, 3`,
           tv
         );
       })(),
@@ -377,11 +383,13 @@ router.get('/', allow(...LOOK), async (req, res) => {
               `SELECT DISTINCT u.id, u.name FROM seva_wall_items i JOIN users u ON u.id = i.created_by AND u.role = 'devotee' ORDER BY u.name`
             )
           ).rows;
-    const counts: Record<string, number> = { to_print: 0, needs_reprint: 0, to_call: 0, called: 0, sent: 0, due: 0, questions: 0 };
+    let uncalled = 0; // in review and not called yet, whatever happened to its WhatsApp: the printer's "Uploaded"
+    const counts: Record<string, number> = { to_print: 0, needs_reprint: 0, to_call: 0, called: 0, failed: 0, sent: 0, due: 0, questions: 0 };
     for (const r of tally.rows) {
       counts.questions += r.asked;
       if (r.status === 'in_review') {
-        counts[r.called ? 'called' : 'to_call'] += r.n;
+        counts[r.failed ? 'failed' : r.called ? 'called' : 'to_call'] += r.n;
+        if (!r.called) uncalled += r.n;
         counts.due += r.due;
       } else counts[r.status] += r.n;
     }
@@ -424,9 +432,9 @@ router.get('/', allow(...LOOK), async (req, res) => {
       min_amount: WALL_MIN_AMOUNT,
       counts:
         role === 'brick_printer'
-          ? { to_print: counts.to_print, needs_reprint: counts.needs_reprint, uploaded: counts.to_call }
+          ? { to_print: counts.to_print, needs_reprint: counts.needs_reprint, uploaded: uncalled }
           : role === 'caller'
-          ? { to_call: counts.to_call, called: counts.called, sent: counts.sent, due: counts.due, questions: counts.questions }
+          ? { to_call: counts.to_call, called: counts.called, failed: counts.failed, sent: counts.sent, due: counts.due, questions: counts.questions }
           : counts,
     });
   } catch (err) {
@@ -1318,6 +1326,45 @@ router.post('/:ref/called', allow(...REVIEW), async (req, res) => {
 // "WhatsApp sent": the message and picture have gone to the donor. DRM cannot see
 // WhatsApp, so this is the caller's own word, recorded with who and when - which is
 // why it is a button they press and not something the WhatsApp link does itself.
+// The caller found the brick cannot go on WhatsApp (the number is not on WhatsApp, or it was refused): move it to
+// the "WhatsApp failed" tab, with the reason, so it can be worked another way.
+router.post('/:ref/whatsapp-failed', allow(...REVIEW), async (req, res) => {
+  try {
+    const item = await itemFor(String(req.params.ref));
+    if (!item) return notFound(res);
+    const note = String(req.body?.note ?? '').trim().slice(0, 300) || 'Number is not on WhatsApp';
+    const r = await pool.query(
+      `UPDATE seva_wall_items SET whatsapp_failed_at = NOW(), whatsapp_failed_note = $2, updated_at = NOW()
+        WHERE id = $1 AND status = 'in_review' AND whatsapp_sent_at IS NULL RETURNING id`,
+      [item.id, note]
+    );
+    if (!r.rowCount) return res.status(409).json({ error: 'Only a brick still waiting to be sent can be marked as failed on WhatsApp.' });
+    await logEvent(pool, item.id, 'whatsapp_failed', req.user?.userId, note);
+    res.json({ ref: String(req.params.ref), failed: true });
+  } catch (err) {
+    console.error('seva-wall whatsapp-failed error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not mark it.' });
+  }
+});
+
+// Back to the normal list, to try WhatsApp again (the number was corrected, or the donor has written in since).
+router.post('/:ref/whatsapp-retry', allow(...REVIEW), async (req, res) => {
+  try {
+    const item = await itemFor(String(req.params.ref));
+    if (!item) return notFound(res);
+    const r = await pool.query(
+      `UPDATE seva_wall_items SET whatsapp_failed_at = NULL, whatsapp_failed_note = NULL, updated_at = NOW() WHERE id = $1 AND whatsapp_failed_at IS NOT NULL RETURNING id`,
+      [item.id]
+    );
+    if (!r.rowCount) return res.status(409).json({ error: 'This brick is not marked as failed on WhatsApp.' });
+    await logEvent(pool, item.id, 'whatsapp_retry', req.user?.userId);
+    res.json({ ref: String(req.params.ref), failed: false });
+  } catch (err) {
+    console.error('seva-wall whatsapp-retry error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not move it back.' });
+  }
+});
+
 router.post('/:ref/mark-sent', allow(...REVIEW), async (req, res) => {
   try {
     const item = await itemFor(String(req.params.ref));
@@ -1332,6 +1379,7 @@ router.post('/:ref/mark-sent', allow(...REVIEW), async (req, res) => {
               status  = CASE WHEN called_at IS NOT NULL AND follow_up_on IS NULL THEN 'sent' ELSE status END,
               sent_at = CASE WHEN called_at IS NOT NULL AND follow_up_on IS NULL THEN COALESCE(whatsapp_sent_at, NOW()) ELSE sent_at END,
               sent_by = CASE WHEN called_at IS NOT NULL AND follow_up_on IS NULL THEN COALESCE(whatsapp_sent_by, $2) ELSE sent_by END,
+              whatsapp_failed_at = NULL, whatsapp_failed_note = NULL,
               updated_at = NOW()
         WHERE id = $1 AND status = 'in_review'
         RETURNING status`,

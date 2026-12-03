@@ -78,6 +78,9 @@ interface Row {
   called_by_name?: string | null;
   /** The message and picture went out on WhatsApp. Separate from whether the donor was reached. */
   whatsapp_sent_at?: string | null;
+  /** WhatsApp could not reach the donor (not on WhatsApp, or refused): the brick is on the "WhatsApp failed" tab. */
+  whatsapp_failed_at?: string | null;
+  whatsapp_failed_note?: string | null;
   call_attempts?: number;
   last_call_outcome?: "answered" | "no_answer" | null;
   last_call_note?: string | null;
@@ -113,7 +116,7 @@ interface Response {
   limit: number;
   total_pages: number;
   min_amount: number;
-  counts: Partial<Record<"to_print" | "needs_reprint" | "uploaded" | "to_call" | "called" | "sent" | "due" | "questions", number>>;
+  counts: Partial<Record<"to_print" | "needs_reprint" | "uploaded" | "to_call" | "called" | "failed" | "sent" | "due" | "questions", number>>;
 }
 
 const KIND_LABEL: Record<Kind, string> = {
@@ -603,6 +606,10 @@ function StatusBadge({ row, waitingForReview = false }: { row: Row; waitingForRe
         <span className="flex flex-wrap gap-1">
           {row.whatsapp_sent_at ? (
             <Badge tone="good" dot>WhatsApp sent</Badge>
+          ) : row.whatsapp_failed_at ? (
+            <span title={row.whatsapp_failed_note ?? undefined}>
+              <Badge tone="danger" dot>WhatsApp failed</Badge>
+            </span>
           ) : (
             <Badge tone="neutral" dot>WhatsApp not sent</Badge>
           )}
@@ -820,9 +827,10 @@ export default function WallTable({ view }: { view: WallView }) {
   const cols = view === "print" ? (isPrinter ? 6 : 8) : view === "contact" ? 10 : 11;
 
   const stageTabs = [
-    { key: "", label: "All", count: (counts.to_call ?? 0) + (counts.called ?? 0) + (counts.sent ?? 0) },
+    { key: "", label: "All", count: (counts.to_call ?? 0) + (counts.called ?? 0) + (counts.failed ?? 0) + (counts.sent ?? 0) },
     { key: "to_call", label: "Not reached yet", count: counts.to_call ?? 0 },
     { key: "called", label: "Called - not sent", count: counts.called ?? 0 },
+    { key: "failed", label: "WhatsApp failed", count: counts.failed ?? 0 },
     { key: "sent", label: "Done", count: counts.sent ?? 0 },
   ];
 
@@ -891,7 +899,29 @@ export default function WallTable({ view }: { view: WallView }) {
                           </Button>
                           {/* Once the WhatsApp has gone out, the only thing left to record is the
                               donor answering - so that is the only button. */}
-                          {!r.whatsapp_sent_at && (
+                          {!r.whatsapp_sent_at && r.whatsapp_failed_at && (
+                            <>
+                              {/* WhatsApp could not reach this donor: work it another way, or try WhatsApp again. */}
+                              <Button
+                                size="xs"
+                                variant="whatsapp"
+                                loading={busy === r.ref}
+                                onClick={() => void act(r.ref, "mark-sent", {}, "Marked: sent another way")}
+                              >
+                                Sent another way
+                              </Button>
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                icon="refresh"
+                                loading={busy === r.ref}
+                                onClick={() => void act(r.ref, "whatsapp-retry", {}, "Back in the list - try WhatsApp again")}
+                              >
+                                Try WhatsApp again
+                              </Button>
+                            </>
+                          )}
+                          {!r.whatsapp_sent_at && !r.whatsapp_failed_at && (
                             <>
                               <Button
                                 size="xs"
@@ -909,6 +939,15 @@ export default function WallTable({ view }: { view: WallView }) {
                                 onClick={() => void act(r.ref, "mark-sent", {}, "Marked: WhatsApp sent")}
                               >
                                 WhatsApp sent
+                              </Button>
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                icon="xCircle"
+                                loading={busy === r.ref}
+                                onClick={() => void act(r.ref, "whatsapp-failed", {}, "Moved to WhatsApp failed")}
+                              >
+                                Not on WhatsApp
                               </Button>
                             </>
                           )}

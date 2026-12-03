@@ -2807,6 +2807,11 @@ ALTER TABLE seva_wall_items ADD COLUMN IF NOT EXISTS follow_up_on      DATE;
 -- a caller may message the donor and then fail to get them on the phone. The brick
 -- is finished (status 'sent') only when BOTH are true - messaged and reached.
 ALTER TABLE seva_wall_items ADD COLUMN IF NOT EXISTS whatsapp_sent_at TIMESTAMPTZ;
+-- The brick's WhatsApp could not reach the donor (the number is not on WhatsApp, or WhatsApp refused it): set by a
+-- caller pressing "Not on WhatsApp" or by WhatsApp reporting the failure; cleared by a delivery, "Try again", or
+-- "Sent another way". It moves the brick to the "WhatsApp failed" tab so these can be worked as a list.
+ALTER TABLE seva_wall_items ADD COLUMN IF NOT EXISTS whatsapp_failed_at TIMESTAMPTZ;
+ALTER TABLE seva_wall_items ADD COLUMN IF NOT EXISTS whatsapp_failed_note VARCHAR(300);
 ALTER TABLE seva_wall_items ADD COLUMN IF NOT EXISTS whatsapp_sent_by UUID REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE seva_wall_items ADD COLUMN IF NOT EXISTS follow_up_by UUID REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE seva_wall_items ADD COLUMN IF NOT EXISTS follow_up_alerted_on DATE;

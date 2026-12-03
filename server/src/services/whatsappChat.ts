@@ -501,6 +501,7 @@ export async function applyStatus(where: { wamid?: string; id?: string }, status
   if (status === 'failed') {
     if (cur >= 2 || row.status === 'failed') return 'same';
     await pool.query(`UPDATE wa_messages SET status = 'failed', error = $2, status_at = NOW() WHERE id = $1`, [row.id, (error || 'WhatsApp could not deliver this message').slice(0, 300)]);
+    await flagWallFailure(row.id, error || 'WhatsApp could not deliver this message');
     publishConv(row.id, 'status');
     return 'changed';
   }
@@ -520,12 +521,31 @@ export async function applyStatus(where: { wamid?: string; id?: string }, status
   return 'changed';
 }
 
+/**
+ * A message sent for a Seva wall brick did not reach the donor (WhatsApp says the number is not on WhatsApp, or it
+ * refused the message): put the brick on the "WhatsApp failed" tab with the reason, so a caller can work it another
+ * way. Only a brick still waiting to be sent; one already delivered is left alone.
+ */
+async function flagWallFailure(messageId: string, reason: string): Promise<void> {
+  try {
+    await pool.query(
+      `UPDATE seva_wall_items i SET whatsapp_failed_at = NOW(), whatsapp_failed_note = $2, updated_at = NOW()
+         FROM wa_messages m
+        WHERE m.id = $1 AND i.id = m.wall_item_id AND i.status = 'in_review' AND i.whatsapp_sent_at IS NULL`,
+      [messageId, reason.slice(0, 300)]
+    );
+  } catch (e) {
+    console.error('wa wall failure flag failed:', (e as Error).message);
+  }
+}
+
 /** A Seva wall brick's message reached the donor: tick the brick "WhatsApp sent", as the button would. */
 async function markWallDelivered(messageId: string): Promise<void> {
   try {
     const r = await pool.query(
       `UPDATE seva_wall_items i
           SET whatsapp_sent_at = COALESCE(i.whatsapp_sent_at, NOW()),
+              whatsapp_failed_at = NULL, whatsapp_failed_note = NULL,
               whatsapp_sent_by = COALESCE(i.whatsapp_sent_by, m.sent_by),
               status  = CASE WHEN i.called_at IS NOT NULL AND i.follow_up_on IS NULL THEN 'sent' ELSE i.status END,
               sent_at = CASE WHEN i.called_at IS NOT NULL AND i.follow_up_on IS NULL THEN COALESCE(i.whatsapp_sent_at, NOW()) ELSE i.sent_at END,
@@ -969,6 +989,8 @@ export async function sendOutbound(conv: Conversation, userId: string, input: Ou
   } else {
     const nice = r.reason === 'not_configured' ? r.detail : r.reason === 'rejected' ? `WhatsApp refused it: ${r.detail}` : `Could not reach WhatsApp: ${r.detail}. It may or may not have gone - check before sending again.`;
     await pool.query(`UPDATE wa_messages SET status = 'failed', error = $2, status_at = NOW() WHERE id = $1`, [msgId, nice.slice(0, 300)]);
+    // Only when WhatsApp itself refused it: "could not reach WhatsApp" may still have gone, so it is not a failure yet.
+    if (r.reason === 'rejected') await flagWallFailure(msgId, nice);
   }
   const shown = body ? body.slice(0, 140) : msgType === 'image' ? 'Photo' : msgType === 'video' ? 'Video' : msgType === 'audio' ? 'Voice message' : 'Document';
   await pool.query(

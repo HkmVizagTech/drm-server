@@ -337,7 +337,19 @@ async function main() {
   check('stage: not called yet', (await call('caller', 'GET', '/api/seva-wall?stage=to_call')).total, 2);
   check('stage: called, picture not sent', (await call('caller', 'GET', '/api/seva-wall?stage=called')).total, 1);
   check('stage: sent', (await call('caller', 'GET', '/api/seva-wall?stage=sent')).total, 1);
-  check('a caller\'s counts', r.counts, { to_call: 2, called: 1, sent: 1, due: 0, questions: 0 });
+  // A brick whose WhatsApp cannot reach the donor moves to its own tab and can come back.
+  const failedNote = await call('caller', 'POST', `/api/seva-wall/${midSqft}/whatsapp-failed`, { note: 'Number is not on WhatsApp' });
+  check('a caller marks a brick as failed on WhatsApp', failedNote.http, 200);
+  r = await call('caller', 'GET', '/api/seva-wall');
+  check('it leaves "Not reached yet" and has its own count', [r.counts.to_call, r.counts.failed], [1, 1]);
+  check('the failed tab lists it, with the reason', [(await call('caller', 'GET', '/api/seva-wall?stage=failed')).total, r.rows.find((x: any) => x.ref === midSqft).whatsapp_failed_note], [1, 'Number is not on WhatsApp']);
+  check('and "Not reached yet" no longer does', (await call('caller', 'GET', '/api/seva-wall?stage=to_call')).total, 1);
+  check('a printer cannot mark it', (await call('printer', 'POST', `/api/seva-wall/${midSqft}/whatsapp-failed`)).http, 403);
+  check('trying again brings it back to the normal list', (await call('caller', 'POST', `/api/seva-wall/${midSqft}/whatsapp-retry`)).http, 200);
+  check('...and it is not failed any more', [(await call('caller', 'GET', '/api/seva-wall?stage=failed')).total, (await call('caller', 'GET', '/api/seva-wall?stage=to_call')).total], [0, 2]);
+  check('trying again when it is not failed is refused', (await call('caller', 'POST', `/api/seva-wall/${midSqft}/whatsapp-retry`)).http, 409);
+  r = await call('caller', 'GET', '/api/seva-wall');
+  check('a caller\'s counts', r.counts, { to_call: 2, called: 1, failed: 0, sent: 1, due: 0, questions: 0 });
   check('the print list no longer has them', (await call('printer', 'GET', '/api/seva-wall')).total, 1);
 
   console.log('\n--- logging a call: answered or not, a note, and the day to call again ---');
@@ -391,7 +403,7 @@ async function main() {
   check('every call is on record, with who and when',
     (await pool.query(`SELECT e.action FROM seva_wall_events e JOIN seva_wall_items i ON i.id = e.item_id
                         WHERE i.donation_id = $1 ORDER BY e.id`, [midSqft])).rows.map((x: any) => x.action),
-    ['uploaded', 'no_answer', 'called', 'called']);
+    ['uploaded', 'whatsapp_failed', 'whatsapp_retry', 'no_answer', 'called', 'called']);
   const waFirst = await call('caller', 'POST', `/api/seva-wall/${mandir}/mark-sent`);
   check('a WhatsApp before any answered call leaves it open', [waFirst.http, waFirst.status], [200, 'in_review']);
   const finish = await logCall('caller', mandir, { outcome: 'answered', note: 'Reached him, he got the picture' });
@@ -432,7 +444,7 @@ async function main() {
   check('an accountant can look', (await call('accountant', 'GET', '/api/seva-wall?view=all')).total, 8);
   check('but not upload', (await call('accountant', 'POST', `/api/seva-wall/${midSqft}/image`, pic)).http, 403);
   r = await call('admin', 'GET', '/api/seva-wall?view=all');
-  check('the counts say where everything is', r.counts, { to_print: 1, needs_reprint: 0, to_call: 1, called: 2, sent: 4, due: 0, questions: 0 });
+  check('the counts say where everything is', r.counts, { to_print: 1, needs_reprint: 0, to_call: 1, called: 2, failed: 0, sent: 4, due: 0, questions: 0 });
   check('filter by seva', (await call('admin', 'GET', '/api/seva-wall?view=all&kind=mandir')).total, 1);
   check('filter by priority', (await call('admin', 'GET', '/api/seva-wall?view=all&priority=high')).total, 2);
   check('search by receipt number', (await call('admin', 'GET', '/api/seva-wall?view=all&search=BOOK-77')).total, 1);
