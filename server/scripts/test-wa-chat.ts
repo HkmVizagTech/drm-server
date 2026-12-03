@@ -483,6 +483,20 @@ async function main() {
     await pool.query(`DELETE FROM wa_conversations WHERE phone IN ('9600000001', '9600000002', '9600000003')`);
   }
 
+  console.log('\n--- the brick-picture template ---');
+  {
+    const saved = process.env.FLAXXA_SEVA_THANKS_TEMPLATE;
+    delete process.env.FLAXXA_SEVA_THANKS_TEMPLATE;
+    check('none set up: says so', (await call('GET', '/api/wa-chat/brick-template')).json.reason === 'not_set');
+    process.env.FLAXXA_SEVA_THANKS_TEMPLATE = 'not_there';
+    check('set but not approved in WhatsApp: says so', (await call('GET', '/api/wa-chat/brick-template')).json.reason === 'not_approved');
+    process.env.FLAXXA_SEVA_THANKS_TEMPLATE = 'with_image';
+    const t = (await call('GET', '/api/wa-chat/brick-template')).json;
+    check('an approved picture template is handed to the screen', t.template?.name === 'with_image' && t.template.header === 'IMAGE', t);
+    check('a caller can read it too', (await call('GET', '/api/wa-chat/brick-template', undefined, tok(CALLER, 'caller'))).json.template?.name === 'with_image');
+    if (saved === undefined) delete process.env.FLAXXA_SEVA_THANKS_TEMPLATE; else process.env.FLAXXA_SEVA_THANKS_TEMPLATE = saved;
+  }
+
   console.log('\n--- admin delete ---');
   {
     const dc = (await call('POST', '/api/wa-chat/conversations', { phone: '9700000001' })).json.conversation.id;

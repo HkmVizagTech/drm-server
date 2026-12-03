@@ -325,6 +325,26 @@ router.post('/conversations/:id/template', (req, res) =>
   }).catch((e) => { console.error('waChat.template error:', e); res.status(500).json({ error: 'Could not send. Try again.' }); })
 );
 
+/**
+ * The approved template for sending a printed brick's picture to a donor who has not written in 24 hours
+ * (a picture header; body {{1}} donor name, {{2}} the seva). Its name is FLAXXA_SEVA_THANKS_TEMPLATE.
+ * Answers { template: null, reason } when none is set up or WhatsApp has not approved it yet, so the screen
+ * can say so instead of offering a send that would be refused.
+ */
+router.get('/brick-template', async (_req, res) => {
+  const name = (process.env.FLAXXA_SEVA_THANKS_TEMPLATE ?? '').trim();
+  if (!name) return res.json({ template: null, reason: 'not_set' });
+  try {
+    const t = (await chatTemplates()).find((x) => x.name === name);
+    if (!t) return res.json({ template: null, reason: 'not_approved' });
+    if (t.header !== 'IMAGE') return res.json({ template: null, reason: 'no_picture_header' });
+    res.json({ template: t });
+  } catch (e) {
+    console.error('waChat.brick-template error:', (e as Error).message);
+    res.json({ template: null, reason: 'unavailable' });
+  }
+});
+
 router.get('/templates', async (req, res) => {
   try {
     res.json({ templates: await chatTemplates(req.query.refresh === '1') });

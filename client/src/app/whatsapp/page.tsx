@@ -730,7 +730,7 @@ function ChatInner() {
 
   /** The Seva wall's WhatsApp icon left a brick for this donor: put its picture and message in the box. */
   async function loadWallPrefill(phone: string) {
-    let p: { ref: string; phone: string; message: string } | null = null;
+    let p: { ref: string; phone: string; message: string; template?: { name: string; params: string[] } } | null = null;
     try {
       p = JSON.parse(sessionStorage.getItem(WA_PREFILL_KEY) || "null");
       sessionStorage.removeItem(WA_PREFILL_KEY);
@@ -744,6 +744,13 @@ function ChatInner() {
       const pic = await whatsappPicture(await apiClient.getBlob(`/api/seva-wall/${p.ref}/image`));
       const dataUrl = await asDataUrl(pic);
       setFile({ name: pic.type === "image/png" ? "brick.png" : "brick.jpg", mime: pic.type, size: pic.size, base64: dataUrl.split(",")[1] ?? "", preview: dataUrl });
+      // The donor has not written in 24 hours: open on the approved brick-picture template, ready to send.
+      if (p.template) {
+        setShowTpl(true);
+        setTplName(p.template.name);
+        setTplParams(p.template.params);
+        setDraft("");
+      }
     } catch {
       toast("The brick picture could not be loaded - attach it by hand.", { tone: "warn" });
     }

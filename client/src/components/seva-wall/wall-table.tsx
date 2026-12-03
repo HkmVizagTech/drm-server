@@ -279,9 +279,11 @@ function ContactIcons({ row }: { row: Row }) {
   const [checking, setChecking] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const to = digitsOf(row.phone);
-  const openChat = () => {
+  // `template` is given when the donor has not written in 24 hours: the chat then opens on the approved
+  // brick-picture template, with the donor's name and the seva filled in and the brick's picture attached.
+  const openChat = (template?: { name: string; params: string[] }) => {
     try {
-      sessionStorage.setItem(WA_PREFILL_KEY, JSON.stringify({ ref: row.ref, phone: to.slice(-10), message: thanksMessage(row, true) }));
+      sessionStorage.setItem(WA_PREFILL_KEY, JSON.stringify({ ref: row.ref, phone: to.slice(-10), message: thanksMessage(row, true), ...(template ? { template } : {}) }));
     } catch {
       /* the chat still opens; the caller attaches the picture by hand */
     }
@@ -292,7 +294,15 @@ function ContactIcons({ row }: { row: Row }) {
     try {
       const w = await apiClient.get<{ replied: boolean }>(`/api/wa-chat/window?phone=${to.slice(-10)}`);
       if (w.replied) openChat();
-      else setBlocked(true);
+      else {
+        // Past the 24 hours only an approved template can go. When the temple has its brick-picture template,
+        // use it; otherwise tell the caller, with their own WhatsApp ready.
+        const t = await apiClient.get<{ template: { name: string; paramCount: number } | null }>("/api/wa-chat/brick-template").catch(() => ({ template: null }));
+        if (t.template && row.has_image) {
+          const donor = (row.donor_name ?? "").trim() || "Devotee";
+          openChat({ name: t.template.name, params: [donor, KIND_LABEL[row.kind]].slice(0, t.template.paramCount) });
+        } else setBlocked(true);
+      }
     } catch {
       setBlocked(true);
     } finally {
@@ -343,7 +353,7 @@ function ContactIcons({ row }: { row: Row }) {
       >
         <Icon name="mic" size={16} />
       </Link>
-      {blocked && <CannotSendDialog row={row} to={to} onClose={() => setBlocked(false)} onOpenChat={openChat} />}
+      {blocked && <CannotSendDialog row={row} to={to} onClose={() => setBlocked(false)} onOpenChat={() => openChat()} />}
     </div>
   );
 }
