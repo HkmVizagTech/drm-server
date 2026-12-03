@@ -26,7 +26,7 @@
 
 import { MongoClient } from 'mongodb';
 import pool from '../db/pool';
-import { ensureConversation, isValidKey, phoneKey, START_WORDS, STOP_WORDS } from './whatsappChat';
+import { CAMPAIGN_BATCH_MAX, ensureConversation, isValidKey, phoneKey, recordCampaignSends, START_WORDS, STOP_WORDS } from './whatsappChat';
 
 const BATCH = 500;
 let running = false;
@@ -48,10 +48,20 @@ export interface CrmMessage {
   readAt?: Date | string | null;
 }
 
+/** A bulk campaign as the CRM stores it (models/Campaign.js there): who it went to is in `results`. */
+export interface CrmCampaign {
+  _id: { toString(): string } | string;
+  name?: string;
+  templateName?: string;
+  results?: Array<{ phone?: string; name?: string; status?: string; wamid?: string; sentAt?: Date | string | null }>;
+}
+
 /** Where the old messages come from. The CRM's database in production; a stand-in in the tests. */
 export interface HistorySource {
   count(): Promise<number>;
   messages(): AsyncIterable<CrmMessage>;
+  /** The CRM's bulk campaigns, which are not in `messages`. Optional: a source without them copies only the chats. */
+  campaigns?(): AsyncIterable<CrmCampaign>;
   close(): Promise<void>;
 }
 
@@ -65,6 +75,11 @@ export async function crmSource(): Promise<HistorySource> {
   return {
     count: () => messages.countDocuments({}),
     messages: () => messages.find({}).sort({ sentAt: 1, _id: 1 }).batchSize(BATCH) as unknown as AsyncIterable<CrmMessage>,
+    // One campaign at a time (each holds up to 2,000 recipients), and only the fields the copy needs.
+    campaigns: () =>
+      client.db().collection<CrmCampaign>('campaigns')
+        .find({}, { projection: { name: 1, templateName: 1, 'results.phone': 1, 'results.name': 1, 'results.status': 1, 'results.wamid': 1, 'results.sentAt': 1 } })
+        .sort({ _id: 1 }).batchSize(5) as unknown as AsyncIterable<CrmCampaign>,
     close: () => client.close(),
   };
 }
@@ -240,6 +255,24 @@ export async function importHistory(source?: HistorySource): Promise<boolean> {
     }
     await flush();
     await settle([...touched]);
+
+    // The CRM's bulk campaigns: each recipient's message goes into that donor's chat, labelled with its campaign.
+    // (The live link keeps new campaigns up to date; this brings in the ones sent before it was switched on.)
+    if (src.campaigns) {
+      let fromCampaigns = 0;
+      for await (const c of src.campaigns()) {
+        const id = String(typeof c._id === 'string' ? c._id : c._id.toString());
+        const sent = (c.results ?? []).filter((r) => r.phone && r.wamid && r.sentAt && ['sent', 'delivered', 'read'].includes(String(r.status)));
+        for (let i = 0; i < sent.length; i += CAMPAIGN_BATCH_MAX) {
+          const r = await recordCampaignSends(
+            { id, name: c.name ?? '', template: c.templateName ?? '' },
+            sent.slice(i, i + CAMPAIGN_BATCH_MAX).map((x) => ({ phone: String(x.phone), name: x.name ?? null, wamid: x.wamid ?? null, sentAt: x.sentAt ?? null, status: x.status ?? null }))
+          );
+          fromCampaigns += r.stored;
+        }
+      }
+      if (fromCampaigns) await pool.query(`UPDATE wa_history_import SET imported = imported + $1 WHERE id = 1`, [fromCampaigns]);
+    }
     await pool.query(`UPDATE wa_history_import SET status = 'done', finished_at = NOW() WHERE id = 1`);
   } catch (e) {
     console.error('waHistoryImport failed:', (e as Error).message);

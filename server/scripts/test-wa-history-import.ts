@@ -8,7 +8,7 @@
 import '../src/bootTimezone';
 import pool from '../src/db/pool';
 import { runMigrations } from '../src/db/migrate';
-import { importHistory, importStatus, type CrmMessage, type HistorySource } from '../src/services/waHistoryImport';
+import { importHistory, importStatus, type CrmCampaign, type CrmMessage, type HistorySource } from '../src/services/waHistoryImport';
 
 const dbName = (process.env.DATABASE_URL ?? '').split('/').pop()?.split('?')[0] ?? '';
 if (!/_test$/.test(dbName)) {
@@ -111,6 +111,28 @@ async function main() {
   const again = await importStatus();
   check('nothing is copied twice', again.imported === 0 && (await pool.query(`SELECT COUNT(*)::int AS n FROM wa_messages`)).rows[0].n === before, again);
   check('including the message the CRM holds no WhatsApp id for', (await pool.query(`SELECT COUNT(*)::int AS n FROM wa_messages WHERE body = 'sent with no WhatsApp id'`)).rows[0].n === 1);
+
+  console.log('\n5b. the CRM bulk campaigns');
+  const campaigns: CrmCampaign[] = [{
+    _id: '65f0000000000000000000aa', name: 'Diwali appeal', templateName: 'diwali_2026',
+    results: [
+      { phone: '9000000001', name: 'Ramesh Varma', status: 'read', wamid: 'wamid.CA1', sentAt: '2026-10-21T05:00:00Z' },
+      { phone: '9777000001', name: 'Only Campaign', status: 'delivered', wamid: 'wamid.CA2', sentAt: '2026-10-21T05:00:01Z' },
+      { phone: '9777000002', name: 'Failed One', status: 'failed', wamid: '', sentAt: '2026-10-21T05:00:02Z' },
+      { phone: '9777000003', name: 'Pending One', status: 'pending' },
+    ],
+  }];
+  const withCampaigns = (): HistorySource => ({ ...source(rows), campaigns: async function* () { yield* campaigns; } });
+  await importHistory(withCampaigns());
+  const camped = (await pool.query(`SELECT phone, campaign_only FROM wa_conversations WHERE phone IN ('9000000001', '9777000001', '9777000002', '9777000003') ORDER BY phone`)).rows;
+  check('a donor who got the campaign has it in their chat; one who failed or never got it does not', camped.length === 2, camped);
+  check('a donor with chat history stays in the inbox', camped.find((c) => c.phone === '9000000001')?.campaign_only === false, camped);
+  check('a donor with only the campaign is kept out of the inbox', camped.find((c) => c.phone === '9777000001')?.campaign_only === true, camped);
+  const cm = (await pool.query(`SELECT m.status, m.template_name, m.campaign_name, m.direction FROM wa_messages m WHERE m.wamid = 'wamid.CA1'`)).rows[0];
+  check('it carries the campaign, the template and its tick', cm?.campaign_name === 'Diwali appeal' && cm.template_name === 'diwali_2026' && cm.status === 'read' && cm.direction === 'outbound', cm);
+  const afterCamp = (await pool.query(`SELECT COUNT(*)::int AS n FROM wa_messages`)).rows[0].n;
+  await importHistory(withCampaigns());
+  check('running it again adds nothing', (await pool.query(`SELECT COUNT(*)::int AS n FROM wa_messages`)).rows[0].n === afterCamp);
 
   console.log('\n6. a copy that cannot start');
   const ok = await importHistory({ count: async () => { throw new Error('the database is down'); }, messages: async function* () {}, close: async () => undefined });

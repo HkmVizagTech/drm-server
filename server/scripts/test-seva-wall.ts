@@ -489,7 +489,9 @@ async function main() {
   const rows5 = [1, 2, 3, 4, 5].map((n) => ['Five Donor', `Name ${n}`, '9811200003', '1500']);
   check('the same donor on five rows, one name each, adds all five', (await call('admin', 'POST', '/api/seva-wall/bulk', body(false, h3, rows5))).added, 5);
   check('and sending them again adds none', (await call('admin', 'POST', '/api/seva-wall/bulk', body(false, h3, rows5))).added, 0);
-  await pool.query(`DELETE FROM seva_wall_items WHERE phone IN ('9811200001', '9811200002', '9811200003')`);
+  const diffAmt = await call('admin', 'POST', '/api/seva-wall/bulk', body(false, h3, [['Same Person', '', '9811200004', '1500'], ['Same Person', '', '9811200004', '2000']]));
+  check('the same donor with two different amounts is two records, not a repeat', diffAmt.added, 2);
+  await pool.query(`DELETE FROM seva_wall_items WHERE phone IN ('9811200001', '9811200002', '9811200003', '9811200004')`);
 
   console.log('\n--- Seva wall calls are tracked like every other call ---');
   const lead = async (phone: string) => (await pool.query(`SELECT id, status, assigned_to, call_attempts, next_follow_up_at, last_outcome FROM leads WHERE phone = $1`, [phone])).rows[0];

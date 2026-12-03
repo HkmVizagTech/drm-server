@@ -3214,6 +3214,36 @@ INSERT INTO wa_contact_sync (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS legacy_id VARCHAR(40);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_wa_msg_legacy ON wa_messages (legacy_id) WHERE legacy_id IS NOT NULL;
 
+/* Campaign messages. The WhatsApp CRM's bulk campaigns send a template to many donors; each send is passed to DRM
+   (routes/waChat.ts, POST /api/wa-chat-webhook/campaign) and kept here as an ordinary outbound message of that
+   donor's chat, labelled with its campaign, so whoever opens the chat sees what the donor was sent and, if they
+   replied, what they replied to.
+   campaign_only marks a chat that holds nothing but campaign messages (the donor has not answered and nobody has
+   written to them): it stays out of the inbox list, so a campaign to thousands does not bury the chats that need an
+   answer. It still turns up in a search and under the "Campaign" filter, and the moment any other message lands in
+   it - a reply, or a message a team member sends - the trigger below clears the flag and the chat joins the inbox. */
+ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS campaign_id VARCHAR(40);
+ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS campaign_name VARCHAR(200);
+ALTER TABLE wa_conversations ADD COLUMN IF NOT EXISTS campaign_only BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE OR REPLACE FUNCTION wa_msg_clear_campaign_only() RETURNS trigger AS $fn$
+BEGIN
+  IF NEW.campaign_id IS NULL THEN
+    UPDATE wa_conversations SET campaign_only = FALSE WHERE id = NEW.conversation_id AND campaign_only;
+  END IF;
+  RETURN NEW;
+END
+$fn$ LANGUAGE plpgsql;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_wa_msg_clear_campaign_only') THEN
+    CREATE TRIGGER trg_wa_msg_clear_campaign_only
+      AFTER INSERT ON wa_messages
+      FOR EACH ROW EXECUTE FUNCTION wa_msg_clear_campaign_only();
+  END IF;
+END $$;
+
 /* The state of the last old-chat copy: one row. */
 CREATE TABLE IF NOT EXISTS wa_history_import (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),

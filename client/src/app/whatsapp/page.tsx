@@ -47,6 +47,7 @@ interface Msg {
   media_name: string | null;
   media_size: number | null;
   template_name: string | null;
+  campaign_name?: string | null;
   status: string;
   error: string | null;
   created_at: string;
@@ -484,7 +485,7 @@ function ChatInner() {
   const sp = useSearchParams();
   const [convs, setConvs] = useState<Conv[]>([]);
   const [loadingList, setLoadingList] = useState(true);
-  const [filter, setFilter] = useSessionState<"all" | "unread" | "mine" | "unassigned">("whatsapp:filter", "all");
+  const [filter, setFilter] = useSessionState<"all" | "unread" | "mine" | "unassigned" | "campaign">("whatsapp:filter", "all");
   const [q, setQ] = useSessionState("whatsapp:q", "");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -911,7 +912,7 @@ function ChatInner() {
           </div>
           {!newOpen && <SearchInput value={q} onChange={setQ} placeholder="Search your chats" />}
           {!newOpen && <div className="grid grid-cols-4 gap-0.5 rounded-[10px] bg-neutral-200/70 p-0.5 text-xs">
-            {(["all", "unread", "mine", "unassigned"] as const).map((f) => (
+            {(["all", "unread", "mine", "unassigned", "campaign"] as const).map((f) => (
               <button key={f} onClick={() => setFilter(f)} className={`rounded-[8px] px-2 py-1.5 font-medium capitalize transition-all ${filter === f ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"}`}>
                 {f}
               </button>
@@ -927,7 +928,7 @@ function ChatInner() {
           {loadingList ? (
             <div className="space-y-3 p-4">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
           ) : list.length === 0 ? (
-            <EmptyState icon="message" title={q || filter !== "all" ? "No chats match" : "No chats yet"} message={q || filter !== "all" ? "Try another search or filter." : "When a donor writes to the temple's WhatsApp, or you start a chat, it shows here."} />
+            <EmptyState icon="message" title={q || filter !== "all" ? "No chats match" : "No chats yet"} message={filter === "campaign" && !q ? "Donors who were sent a campaign message and have not replied yet are listed here. When one replies, the chat moves to All." : q || filter !== "all" ? "Try another search or filter." : "When a donor writes to the temple's WhatsApp, or you start a chat, it shows here."} />
           ) : (
             list.map((c) => {
               const unread = c.unread_count > 0;
@@ -1046,7 +1047,11 @@ function ChatInner() {
                     <div className={`flex ${out ? "justify-end" : "justify-start"} ${groupStart ? "mt-4" : "mt-1.5"}`}>
                       <div className={`relative max-w-[82%] rounded-[20px] px-3.5 py-2 text-[0.9688rem] leading-snug sm:max-w-[68%] ${out ? `rounded-br-md ${m.status === "failed" ? "bg-red-50 text-ink ring-1 ring-red-200" : "bg-brand-600 text-white"}` : "rounded-bl-md bg-white text-ink shadow-[0_1px_1px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.06]"}`}>
                         {out && groupStart && m.sent_by_name && <p className={`mb-0.5 text-2xs font-semibold ${m.status === "failed" ? "text-brand-700" : "text-white/75"}`}>{m.sent_by_name}</p>}
-                        {m.template_name && <p className={`mb-0.5 text-2xs font-medium uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>Template · {m.template_name}</p>}
+                        {m.campaign_name ? (
+                          <p className={`mb-0.5 text-2xs font-medium uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`} title={m.template_name ? `Template ${m.template_name}` : undefined}>Campaign · {m.campaign_name}</p>
+                        ) : m.template_name ? (
+                          <p className={`mb-0.5 text-2xs font-medium uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>Template · {m.template_name}</p>
+                        ) : null}
                         {hasFile && <div className={m.body ? "mb-1.5" : ""}><Attachment m={m} onOpen={setLightbox} unknownSender={!out && !current.person_id} /></div>}
                         {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
                         <p className={`mt-0.5 flex items-center justify-end gap-1 text-[0.6875rem] ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`}>

@@ -546,8 +546,10 @@ async function markWallDelivered(messageId: string): Promise<void> {
 
 /** Tell watching screens that a message in some conversation changed. */
 function publishConv(messageId: string, t: 'msg' | 'status'): void {
-  pool.query(`SELECT conversation_id FROM wa_messages WHERE id = $1`, [messageId]).then((r) => {
-    if (r.rows[0]) publish({ t, c: r.rows[0].conversation_id });
+  // A chat that holds only campaign messages is not on anyone's screen, and a campaign's ticks arrive by the
+  // thousand: tell nobody about those.
+  pool.query(`SELECT m.conversation_id, c.campaign_only FROM wa_messages m JOIN wa_conversations c ON c.id = m.conversation_id WHERE m.id = $1`, [messageId]).then((r) => {
+    if (r.rows[0] && !r.rows[0].campaign_only) publish({ t, c: r.rows[0].conversation_id });
   }).catch(() => undefined);
 }
 
@@ -707,6 +709,126 @@ export async function ingestWebhook(body: unknown): Promise<{ messages: number; 
         }
       }
     }
+  }
+  return out;
+}
+
+/* ---------------------------------------------------------------- campaigns */
+
+/** The campaign a batch of sends belongs to (the WhatsApp CRM's bulk campaign). */
+export interface CampaignInfo {
+  id: string;
+  name: string;
+  template: string;
+}
+
+/** One message the campaign sent. `body` is the finished wording when the sender knows it. */
+export interface CampaignSend {
+  phone: string;
+  name?: string | null;
+  wamid?: string | null;
+  sentAt?: string | Date | null;
+  body?: string | null;
+  status?: string | null;
+}
+
+export const CAMPAIGN_BATCH_MAX = 500;
+
+/**
+ * Keep what a bulk campaign sent as ordinary outbound messages in each donor's chat, labelled with the campaign.
+ *
+ * Safe to repeat: a message is identified by its WhatsApp id and by campaign + number, so the same send arriving
+ * twice (a retry, or the history copy after the live link) is kept once; a repeat can only move its ticks forward.
+ * A chat the campaign creates, or that holds nothing else, is marked campaign_only (see schema.sql). The campaign
+ * never touches the unread count or the 24-hour window - those belong to the donor's own messages.
+ */
+export async function recordCampaignSends(campaign: CampaignInfo, sends: CampaignSend[]): Promise<{ stored: number; skipped: number }> {
+  const out = { stored: 0, skipped: 0 };
+  const cid = String(campaign.id ?? '').trim().slice(0, 40);
+  if (!cid || !campaign.template) return { stored: 0, skipped: sends.length };
+  const cname = String(campaign.name ?? '').trim().slice(0, 200) || null;
+  const template = String(campaign.template).slice(0, 120);
+
+  const convByKey = new Map<string, string | null>();
+  interface Row { conv: string; body: string | null; wamid: string | null; status: string; at: Date; legacy: string }
+  const rows: Row[] = [];
+  for (const m of sends.slice(0, CAMPAIGN_BATCH_MAX)) {
+    const key = phoneKey(m.phone);
+    const at = m.sentAt ? new Date(m.sentAt) : null;
+    if (!isValidKey(key) || !at || Number.isNaN(at.getTime())) { out.skipped++; continue; }
+    if (!convByKey.has(key)) convByKey.set(key, (await ensureConversation(key, m.name ?? null))?.id ?? null);
+    const conv = convByKey.get(key);
+    if (!conv) { out.skipped++; continue; }
+    const st = String(m.status ?? 'sent');
+    rows.push({
+      conv,
+      body: m.body ? String(m.body).slice(0, 4000) : null,
+      wamid: m.wamid ? String(m.wamid).slice(0, 200) : null,
+      status: st === 'read' || st === 'delivered' ? st : 'sent',
+      at,
+      legacy: `${cid.slice(-24)}:${key.slice(-10)}`,
+    });
+  }
+  out.skipped += Math.max(0, sends.length - CAMPAIGN_BATCH_MAX);
+  if (!rows.length) return out;
+
+  // Chats that hold nothing but campaign messages stay out of the inbox. Done before the insert; if the donor's reply
+  // lands in between, it is already there (nothing flips) or the trigger clears the flag a moment later.
+  const convIds = [...new Set(rows.map((r) => r.conv))];
+  await pool.query(
+    `UPDATE wa_conversations c SET campaign_only = TRUE
+      WHERE c.id = ANY($1::uuid[]) AND NOT c.campaign_only
+        AND NOT EXISTS (SELECT 1 FROM wa_messages m WHERE m.conversation_id = c.id AND m.campaign_id IS NULL)`,
+    [convIds]
+  );
+
+  const COLS = 10;
+  const values: unknown[] = [];
+  const tuples = rows.map((r, i) => {
+    const o = i * COLS;
+    values.push(r.conv, r.body, template, r.wamid, r.status, r.at, r.at, r.legacy, cid, cname);
+    return `($${o + 1}, 'outbound', 'template', $${o + 2}, $${o + 3}, $${o + 4}, $${o + 5}, $${o + 6}, $${o + 7}, $${o + 8}, $${o + 9}, $${o + 10})`;
+  });
+  const ins = await pool.query(
+    `INSERT INTO wa_messages (conversation_id, direction, msg_type, body, template_name, wamid, status, created_at, status_at, legacy_id, campaign_id, campaign_name)
+     VALUES ${tuples.join(', ')}
+     ON CONFLICT DO NOTHING`,
+    values
+  );
+  out.stored = ins.rowCount ?? 0;
+  out.skipped += rows.length - out.stored;
+
+  // A send we already hold may have news (the history copy knows later ticks): move ticks forward, never back.
+  const known = rows.filter((r) => r.wamid && r.status !== 'sent');
+  if (known.length) {
+    await pool.query(
+      `UPDATE wa_messages m SET status = v.status, status_at = NOW()
+         FROM (SELECT unnest($1::text[]) AS wamid, unnest($2::text[]) AS status) v
+        WHERE m.wamid = v.wamid AND m.campaign_id IS NOT NULL
+          AND (CASE v.status WHEN 'read' THEN 3 WHEN 'delivered' THEN 2 ELSE 1 END)
+            > (CASE m.status WHEN 'read' THEN 3 WHEN 'delivered' THEN 2 WHEN 'sent' THEN 1 ELSE 0 END)`,
+      [known.map((r) => r.wamid), known.map((r) => r.status)]
+    );
+  }
+
+  // The chat list shows the latest message: bring each chat's line up to date, only ever forward.
+  const latest = new Map<string, { at: Date; text: string }>();
+  for (const r of rows) {
+    const cur = latest.get(r.conv);
+    if (!cur || r.at > cur.at) latest.set(r.conv, { at: r.at, text: r.body ? r.body.replace(/\s+/g, ' ').slice(0, 200) : `Campaign: ${cname ?? template}` });
+  }
+  const ids = [...latest.keys()];
+  await pool.query(
+    `UPDATE wa_conversations c SET last_message_at = v.at, last_message_text = v.txt, last_message_dir = 'outbound', updated_at = NOW()
+       FROM (SELECT unnest($1::uuid[]) AS id, unnest($2::timestamptz[]) AS at, unnest($3::text[]) AS txt) v
+      WHERE c.id = v.id AND (c.last_message_at IS NULL OR v.at > c.last_message_at)`,
+    [ids, ids.map((i) => latest.get(i)!.at), ids.map((i) => latest.get(i)!.text)]
+  );
+
+  // Only chats people can see need a nudge; a campaign-only chat is not on any screen.
+  if (out.stored) {
+    const visible = await pool.query(`SELECT id FROM wa_conversations WHERE id = ANY($1::uuid[]) AND NOT campaign_only`, [ids]);
+    for (const v of visible.rows) publish({ t: 'conv', c: v.id });
   }
   return out;
 }

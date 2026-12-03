@@ -19,6 +19,8 @@ import {
   chatTemplates,
   ensureConversation,
   ingestWebhook,
+  recordCampaignSends,
+  CAMPAIGN_BATCH_MAX,
   loadMedia,
   persistInboundMedia,
   inboundVerdict,
@@ -151,6 +153,10 @@ router.get('/conversations', async (req, res) => {
     if (digits.length >= 3) { vals.push(`%${digits}%`); cond += ` OR c.phone LIKE $${vals.length}`; }
     where.push(`${cond})`);
   }
+  // A chat that holds only campaign messages (nobody has answered) is kept out of the inbox so a campaign to
+  // thousands does not bury the chats that need an answer. A search finds it, and so does the Campaign filter.
+  if (filter === 'campaign') where.push('c.campaign_only');
+  else if (!q) where.push('NOT c.campaign_only');
   if (filter === 'unread') where.push('c.unread_count > 0');
   else if (filter === 'mine') { vals.push(req.user!.userId); where.push(`c.assigned_to = $${vals.length}`); }
   else if (filter === 'unassigned') where.push('c.assigned_to IS NULL');
@@ -213,7 +219,7 @@ router.get('/conversations/:id/messages', async (req, res) => {
   if (!c) return res.status(404).json({ error: 'Conversation not found' });
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
   const cols = `m.id, m.direction, m.msg_type, m.body, m.media_mime, m.media_name, m.media_size, m.template_name, m.status, m.error,
-                m.created_at, m.delivered_at, m.read_at, (m.media_key IS NOT NULL) AS has_media, m.media_blocked, (m.media_src_url IS NOT NULL) AS media_pending_src,
+                m.created_at, m.delivered_at, m.read_at, m.campaign_name, (m.media_key IS NOT NULL) AS has_media, m.media_blocked, (m.media_src_url IS NOT NULL) AS media_pending_src,
                 u.name AS sent_by_name, wi.share_token AS wall_share_token`;
   const from = `FROM wa_messages m LEFT JOIN users u ON u.id = m.sent_by LEFT JOIN seva_wall_items wi ON wi.id = m.wall_item_id WHERE m.conversation_id = $1`;
   let rows;
@@ -426,5 +432,39 @@ webhookRouter.post('/', async (req, res) => {
   } catch (e) {
     console.error('wa webhook error:', (e as Error).message);
     res.json({ ok: true });
+  }
+});
+
+/**
+ * Messages a bulk campaign sent, passed on by the WhatsApp CRM as it sends. Same shared secret as above.
+ * Body: { campaign: { id, name, template }, messages: [{ phone, name?, wamid, sentAt, body? }] }, up to 500 at a time.
+ * Unlike the provider's events this answers an error when it could not keep the batch, so the CRM can try again;
+ * a repeat is harmless (see recordCampaignSends).
+ */
+webhookRouter.post('/campaign', async (req, res) => {
+  const want = process.env.WA_CHAT_WEBHOOK_SECRET;
+  if (!want) return res.status(503).json({ error: 'WhatsApp chat webhook is not configured (WA_CHAT_WEBHOOK_SECRET).' });
+  if (!secretOk(req.headers['x-webhook-secret'], want)) return res.status(401).json({ error: 'Unauthorized' });
+  const b = req.body ?? {};
+  const c = b.campaign ?? {};
+  const messages = Array.isArray(b.messages) ? b.messages : null;
+  if (!c.id || !c.template || !messages) return res.status(400).json({ error: 'campaign {id, template} and messages [] are required.' });
+  if (messages.length > CAMPAIGN_BATCH_MAX) return res.status(413).json({ error: `Send ${CAMPAIGN_BATCH_MAX} messages or fewer at a time.` });
+  try {
+    const r = await recordCampaignSends(
+      { id: String(c.id), name: String(c.name ?? ''), template: String(c.template) },
+      messages.map((m: Record<string, unknown>) => ({
+        phone: String(m.phone ?? ''),
+        name: m.name ? String(m.name) : null,
+        wamid: m.wamid ? String(m.wamid) : null,
+        sentAt: m.sentAt ? String(m.sentAt) : null,
+        body: m.body ? String(m.body) : null,
+        status: m.status ? String(m.status) : null,
+      }))
+    );
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    console.error('wa campaign webhook error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not keep the campaign messages.' });
   }
 });

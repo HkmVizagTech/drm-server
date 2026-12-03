@@ -781,7 +781,7 @@ router.post('/bulk', allow(...MANAGE), async (req, res) => {
         continue;
       }
       const parts = splitRecord(base, names);
-      const keyOf = (r: NewRecord) => [r.donor_name.toLowerCase(), r.phone, r.kind, r.donated_on, r.honoree_name.toLowerCase(), r.receipt_number.toLowerCase()].join('|');
+      const keyOf = (r: NewRecord) => [r.donor_name.toLowerCase(), r.phone, r.amount, r.kind, r.donated_on, r.honoree_name.toLowerCase(), r.receipt_number.toLowerCase()].join('|');
       const dupRow = parts.map((r) => seen.get(keyOf(r))).find(Boolean);
       if (dupRow) {
         outcomes.push({ row: at, status: 'duplicate', message: `repeated in this file (same as row ${dupRow})`, donor_name: base.donor_name });

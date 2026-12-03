@@ -424,6 +424,65 @@ async function main() {
   s = await call('POST', `/api/wa-chat/conversations/${convId}/messages`, { text: 'hello' });
   check('without the account token it says so plainly', s.status === 503 && /FLAXXA_TOKEN|set up/.test(s.json.error), s.json);
 
+  console.log('\n--- campaign messages from the WhatsApp CRM ---');
+  {
+    const camp = (body: unknown, secret: string | null = 'hook-secret') => call('POST', '/api/wa-chat-webhook/campaign', body, '', secret ? { 'x-webhook-secret': secret } : {});
+    const now = new Date(Date.now() - 60_000).toISOString();
+    const batch = {
+      campaign: { id: '65f000000000000000000001', name: 'Diwali appeal', template: 'diwali_2026' },
+      messages: [
+        { phone: '9600000001', name: 'Camp One', wamid: 'wamid.CAMP1', sentAt: now, body: 'Hare Krishna Camp One, join our Diwali seva.' },
+        { phone: '9600000002', name: 'Camp Two', wamid: 'wamid.CAMP2', sentAt: now, body: 'Hare Krishna Camp Two, join our Diwali seva.' },
+        { phone: '123', wamid: 'wamid.BAD', sentAt: now },
+      ],
+    };
+    check('no secret: refused', (await camp(batch, null)).status === 401);
+    check('a wrong secret: refused', (await camp(batch, 'nope')).status === 401);
+    check('a batch with no campaign is refused', (await camp({ messages: [] })).status === 400);
+    check('more than 500 at once is refused', (await camp({ ...batch, messages: Array.from({ length: 501 }, () => batch.messages[0]) })).status === 413);
+    let r = await camp(batch);
+    check('two kept, the bad number skipped', r.status === 200 && r.json.stored === 2 && r.json.skipped === 1, r.json);
+    r = await camp(batch);
+    check('the same batch again keeps nothing twice', r.json.stored === 0, r.json);
+
+    const inbox = (await call('GET', '/api/wa-chat/conversations')).json.conversations.map((c: any) => c.phone);
+    check('a chat holding only a campaign message stays out of the inbox', !inbox.includes('9600000001') && !inbox.includes('9600000002'), inbox);
+    check('a search finds it', (await call('GET', '/api/wa-chat/conversations?q=Camp%20One')).json.conversations.some((c: any) => c.phone === '9600000001'));
+    const camps = (await call('GET', '/api/wa-chat/conversations?filter=campaign')).json.conversations.map((c: any) => c.phone);
+    check('the Campaign filter lists them', camps.includes('9600000001') && camps.includes('9600000002'), camps);
+    check('and they have nothing unread', (await call('GET', '/api/wa-chat/unread-count')).json.count === (await pool.query(`SELECT COALESCE(SUM(unread_count),0)::int AS n FROM wa_conversations`)).rows[0].n);
+
+    const one = (await pool.query(`SELECT id FROM wa_conversations WHERE phone = '9600000001'`)).rows[0].id;
+    let t = (await call('GET', `/api/wa-chat/conversations/${one}/messages`)).json.messages;
+    check('the chat shows the campaign message with its wording and campaign', t.length === 1 && t[0].direction === 'outbound' && t[0].template_name === 'diwali_2026' && t[0].campaign_name === 'Diwali appeal' && /Diwali seva/.test(t[0].body), t);
+
+    check('a delivered tick from the provider reaches it', (await hook(metaStatus('wamid.CAMP1', 'delivered', '919600000001'))).status === 200);
+    t = (await call('GET', `/api/wa-chat/conversations/${one}/messages`)).json.messages;
+    check('...and the message shows delivered', t[0].status === 'delivered', t[0]);
+
+    // The donor answers: the chat joins the inbox, with the campaign message above the reply.
+    check('the donor replies', (await hook(metaMsg('919600000001', 'wamid.REPLY1', { type: 'text', text: { body: 'Yes, I will come' } }, 'Camp One'))).status === 200);
+    const inbox2 = (await call('GET', '/api/wa-chat/conversations')).json.conversations;
+    const row = inbox2.find((c: any) => c.phone === '9600000001');
+    check('a reply brings the chat into the inbox, unread', !!row && row.unread_count === 1, row);
+    check('...while the donor who did not reply stays out', !inbox2.some((c: any) => c.phone === '9600000002'));
+    t = (await call('GET', `/api/wa-chat/conversations/${one}/messages`)).json.messages;
+    check('the campaign message sits above the reply', t.length === 2 && t[0].campaign_name === 'Diwali appeal' && t[1].direction === 'inbound', t.map((x: any) => x.direction));
+    check('a campaign message does not open the 24-hour window by itself', (await pool.query(`SELECT last_inbound_at FROM wa_conversations WHERE phone = '9600000002'`)).rows[0].last_inbound_at === null);
+
+    // A donor already in conversation: the campaign message is simply part of the chat, which stays in the inbox.
+    const existingPhone = '9811122233';
+    await camp({ campaign: { id: '65f000000000000000000002', name: 'Ekadashi', template: 'ekadashi' }, messages: [{ phone: existingPhone, wamid: 'wamid.CAMP3', sentAt: new Date().toISOString(), body: 'Ekadashi reminder' }] });
+    const ex = (await call('GET', '/api/wa-chat/conversations')).json.conversations.find((c: any) => c.phone === existingPhone);
+    check('a chat already in use stays in the inbox and shows the latest line', !!ex && /Ekadashi reminder/.test(ex.last_message_text ?? ''), ex);
+
+    // Without the finished wording it still says what was sent.
+    await camp({ campaign: { id: '65f000000000000000000003', name: 'No wording', template: 'plain_tpl' }, messages: [{ phone: '9600000003', wamid: 'wamid.CAMP4', sentAt: new Date().toISOString() }] });
+    const nw = (await pool.query(`SELECT last_message_text FROM wa_conversations WHERE phone = '9600000003'`)).rows[0];
+    check('with no wording, the chat line names the campaign', /Campaign: No wording/.test(nw.last_message_text), nw);
+    await pool.query(`DELETE FROM wa_conversations WHERE phone IN ('9600000001', '9600000002', '9600000003')`);
+  }
+
   console.log('\n--- admin delete ---');
   {
     const dc = (await call('POST', '/api/wa-chat/conversations', { phone: '9700000001' })).json.conversation.id;
