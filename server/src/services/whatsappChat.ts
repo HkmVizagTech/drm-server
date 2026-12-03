@@ -626,7 +626,7 @@ interface MetaMsg {
   interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
 }
 
-export interface Parsed { type: string; body: string; mediaUrl?: string; mime?: string; filename?: string }
+export interface Parsed { type: string; body: string; mediaUrl?: string; mime?: string; filename?: string; button?: boolean }
 
 /** One inbound message, as plain text plus any attachment. Unknown types are kept, not dropped. */
 export function parseInbound(m: MetaMsg): Parsed {
@@ -642,8 +642,10 @@ export function parseInbound(m: MetaMsg): Parsed {
     case 'location': return { type: 'location', body: [m.location?.name, m.location?.address, m.location?.latitude != null ? `${m.location.latitude}, ${m.location.longitude}` : ''].filter(Boolean).join(' · ') };
     case 'contacts': return { type: 'contacts', body: (m.contacts ?? []).map((c) => `${c.name?.formatted_name ?? 'Contact'}${c.phones?.[0]?.phone ? ` ${c.phones[0].phone}` : ''}`).join(', ') };
     case 'reaction': return { type: 'reaction', body: m.reaction?.emoji ? `Reacted ${m.reaction.emoji}` : 'Removed a reaction' };
-    case 'button': return { type: 'text', body: m.button?.text ?? '' };
-    case 'interactive': return { type: 'text', body: m.interactive?.button_reply?.title || m.interactive?.list_reply?.title || '' };
+    // A tap on a template's quick-reply button arrives as its label ("Yes, I will come"): kept as text, and marked
+    // so an answer to an invitation can be told from something the donor typed.
+    case 'button': return { type: 'text', body: m.button?.text ?? '', button: true };
+    case 'interactive': return { type: 'text', body: m.interactive?.button_reply?.title || m.interactive?.list_reply?.title || '', button: !!m.interactive?.button_reply };
     default: return { type: 'other', body: `[${t} message]` };
   }
 }
@@ -682,10 +684,10 @@ export async function ingestWebhook(body: unknown): Promise<{ messages: number; 
           const p = parseInbound(m);
           const at = m.timestamp && Number(m.timestamp) > 0 ? new Date(Number(m.timestamp) * 1000) : new Date();
           const ins = await pool.query(
-            `INSERT INTO wa_messages (conversation_id, direction, msg_type, body, media_src_url, media_mime, media_name, wamid, status, created_at)
-             VALUES ($1, 'inbound', $2, $3, $4, $5, $6, $7, 'received', $8)
+            `INSERT INTO wa_messages (conversation_id, direction, msg_type, body, media_src_url, media_mime, media_name, wamid, status, created_at, reply_kind)
+             VALUES ($1, 'inbound', $2, $3, $4, $5, $6, $7, 'received', $8, $9)
              ON CONFLICT (wamid) WHERE wamid IS NOT NULL DO NOTHING RETURNING id`,
-            [conv.id, p.type, p.body || null, p.mediaUrl || null, p.mime || null, p.filename ? storage.safeName(p.filename) : null, m.id, at]
+            [conv.id, p.type, p.body || null, p.mediaUrl || null, p.mime || null, p.filename ? storage.safeName(p.filename) : null, m.id, at, p.button ? 'button' : null]
           );
           if (!ins.rowCount) continue; // delivered before
           out.messages++;

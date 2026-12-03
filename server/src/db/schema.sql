@@ -3229,6 +3229,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_wa_msg_legacy ON wa_messages (legacy_id) WH
    it - a reply, or a message a team member sends - the trigger below clears the flag and the chat joins the inbox. */
 ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS campaign_id VARCHAR(40);
 ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS campaign_name VARCHAR(200);
+/* 'button' on a donor's message that is a tap on a template's quick-reply button (Yes / No on an invitation):
+   those answers are counted per campaign (services/waCampaigns.ts). */
+ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS reply_kind VARCHAR(10);
 ALTER TABLE wa_conversations ADD COLUMN IF NOT EXISTS campaign_only BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE OR REPLACE FUNCTION wa_msg_clear_campaign_only() RETURNS trigger AS $fn$

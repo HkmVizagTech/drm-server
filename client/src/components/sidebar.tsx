@@ -49,6 +49,7 @@ export const navGroups: NavGroup[] = [
       { href: "/dashboard", label: "Dashboard", icon: "home", roles: OFFICE },
       // Chat with donors on WhatsApp: replies, pictures, files. Admin and callers.
       { href: "/whatsapp", label: "WhatsApp chats", icon: "message", roles: CALLING_AND_UP },
+      { href: "/whatsapp-campaigns", label: "WhatsApp campaigns", icon: "message", roles: CALLING_AND_UP },
       // The puja on a donor's special day, filmed and sent to them: a job with a deadline every day.
       { href: "/sankalpam", label: "Sankalpam", icon: "sparkle", roles: CALLING_AND_UP },
     ],

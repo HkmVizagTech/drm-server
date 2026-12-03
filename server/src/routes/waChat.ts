@@ -11,6 +11,7 @@ import pool from '../db/pool';
 import { authenticate, authorize } from '../middleware/auth';
 import { deleteObject } from '../services/storage';
 import { addClient, publish } from '../services/waEvents';
+import { campaignPeople, CAMPAIGN_ID_RE, listCampaigns } from '../services/waCampaigns';
 import { searchContacts, syncContacts, syncStatus } from '../services/whatsappContacts';
 import { importHistory, importStatus } from '../services/waHistoryImport';
 import { buildDonorProfile, findDonorPerson } from '../services/donorProfile';
@@ -342,6 +343,29 @@ router.get('/brick-template', async (_req, res) => {
   } catch (e) {
     console.error('waChat.brick-template error:', (e as Error).message);
     res.json({ template: null, reason: 'unavailable' });
+  }
+});
+
+/* Campaigns from the WhatsApp CRM: who was sent each one, and who answered Yes or No (services/waCampaigns.ts). */
+router.get('/campaigns', async (_req, res) => {
+  try {
+    res.json({ campaigns: await listCampaigns() });
+  } catch (e) {
+    console.error('waChat.campaigns error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not load the campaigns.', campaigns: [] });
+  }
+});
+
+router.get('/campaigns/:id', async (req, res) => {
+  const id = String(req.params.id);
+  if (!CAMPAIGN_ID_RE.test(id)) return res.status(404).json({ error: 'Campaign not found' });
+  try {
+    const r = await campaignPeople(id);
+    if (!r.campaign) return res.status(404).json({ error: 'Campaign not found' });
+    res.json(r);
+  } catch (e) {
+    console.error('waChat.campaign error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not load the campaign.' });
   }
 });
 

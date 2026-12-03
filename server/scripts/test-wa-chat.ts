@@ -483,6 +483,55 @@ async function main() {
     await pool.query(`DELETE FROM wa_conversations WHERE phone IN ('9600000001', '9600000002', '9600000003')`);
   }
 
+  console.log('\n--- Yes / No answers to a campaign ---');
+  {
+    const camp = (body: unknown) => call('POST', '/api/wa-chat-webhook/campaign', body, '', { 'x-webhook-secret': 'hook-secret' });
+    const base = Math.floor(Date.now() / 1000) - 3600; // an hour ago, in seconds
+    const iso = (sec: number) => new Date(sec * 1000).toISOString();
+    const phones = ['9650000001', '9650000002', '9650000003', '9650000004', '9650000005'];
+    const C1 = '65f0000000000000000000c1';
+    const C2 = '65f0000000000000000000c2';
+    await camp({
+      campaign: { id: C1, name: 'Darshan invitation', template: 'darshan_invite' },
+      messages: phones.map((ph, i) => ({ phone: ph, name: `Guest ${i + 1}`, wamid: `wamid.RSVP${i + 1}`, sentAt: iso(base), body: 'Please confirm you are coming' })),
+    });
+    const reply = (n: number, id: string, extra: Record<string, unknown>, at: number) => hook(metaMsg(`91${phones[n - 1]}`, id, { timestamp: String(at), ...extra }, `Guest ${n}`));
+    await reply(1, 'wamid.RS-A1', { type: 'button', button: { text: 'Yes, I will come', payload: 'yes' } }, base + 60);
+    await reply(2, 'wamid.RS-A2', { type: 'button', button: { text: 'No, I cannot come', payload: 'no' } }, base + 61);
+    await reply(3, 'wamid.RS-A3', { type: 'text', text: { body: 'No problem, I will come' } }, base + 62);
+    await reply(4, 'wamid.RS-A4', { type: 'text', text: { body: 'yes' } }, base + 63);
+    // (guest 5 does not answer)
+
+    const list = (await call('GET', '/api/wa-chat/campaigns')).json.campaigns.find((c: any) => c.id === C1);
+    check('the campaign is listed with how many it went to', list?.sent === 5 && list.name === 'Darshan invitation', list);
+    check('Yes: a button tap and a typed "yes" both count', list?.yes === 2, list);
+    check('No: a button tap counts', list?.no === 1, list);
+    check('a sentence that only starts with "No" is not counted, nor is silence', list?.no_reply === 2, list);
+
+    let d = (await call('GET', `/api/wa-chat/campaigns/${C1}`, undefined, tok(CALLER, 'caller'))).json;
+    const by = (n: number) => d.people.find((x: any) => x.phone === phones[n - 1]);
+    check('a caller can open the list of people', d.people?.length === 5, d.campaign);
+    check('each person carries their answer', JSON.stringify([by(1).answer, by(2).answer, by(3).answer, by(4).answer, by(5).answer]) === JSON.stringify(['yes', 'no', null, 'yes', null]), d.people);
+    check('and the summary matches', JSON.stringify([d.campaign.yes, d.campaign.no, d.campaign.no_reply]) === '[2,1,2]', d.campaign);
+
+    // Guest 2 changes their mind: the latest answer wins.
+    await reply(2, 'wamid.RS-A2b', { type: 'button', button: { text: 'Yes, I will come', payload: 'yes' } }, base + 120);
+    d = (await call('GET', `/api/wa-chat/campaigns/${C1}`)).json;
+    check('a donor who changes their mind is counted once, with the latest answer', d.campaign.yes === 3 && d.campaign.no === 0, d.campaign);
+
+    // A later campaign to the same donor does not take over the first one's answer.
+    await camp({ campaign: { id: C2, name: 'Second invitation', template: 'darshan_invite' }, messages: [{ phone: phones[0], wamid: 'wamid.RSVP6', sentAt: iso(base + 600), body: 'Again' }] });
+    await reply(1, 'wamid.RS-A1b', { type: 'button', button: { text: 'No, I cannot come', payload: 'no' } }, base + 700);
+    const d1 = (await call('GET', `/api/wa-chat/campaigns/${C1}`)).json;
+    const d2 = (await call('GET', `/api/wa-chat/campaigns/${C2}`)).json;
+    check('the first campaign keeps its own answer', d1.people.find((x: any) => x.phone === phones[0]).answer === 'yes', d1.campaign);
+    check('the second campaign gets the later one', d2.people[0].answer === 'no' && d2.campaign.no === 1, d2.campaign);
+
+    check('an unknown campaign is not found', (await call('GET', '/api/wa-chat/campaigns/65f0000000000000000000ff')).status === 404);
+    check('a bad id is not found', (await call('GET', '/api/wa-chat/campaigns/..%2Fx')).status === 404);
+    await pool.query(`DELETE FROM wa_conversations WHERE phone = ANY($1)`, [phones]);
+  }
+
   console.log('\n--- the brick-picture template ---');
   {
     const saved = process.env.FLAXXA_SEVA_THANKS_TEMPLATE;
