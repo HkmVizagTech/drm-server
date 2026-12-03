@@ -1163,6 +1163,9 @@ function ChatInner() {
                     <p className="text-sm text-ink-muted">No approved text templates are available.</p>
                   ) : (
                     <div className="space-y-2">
+                      {/* The fields scroll inside a capped height and the Send button stays below them, so on a short
+                          laptop screen the button is never pushed off the bottom of the window. */}
+                      <div className="max-h-[42dvh] space-y-2 overflow-y-auto overscroll-contain pr-1">
                       <select className="h-10 w-full rounded-control border border-line-strong bg-surface px-3 text-sm" value={tplName} onChange={(e) => { setTplName(e.target.value); setTplParams([]); if (!wallRef) setFile(null); }}>
                         <option value="">Choose a template…</option>
                         {templates.map((t) => <option key={t.name} value={t.name}>{t.header === "IMAGE" ? "📷 " : t.header ? "📎 " : ""}{t.name}</option>)}
@@ -1184,8 +1187,11 @@ function ChatInner() {
                             </div>
                           )}
                           <p className="whitespace-pre-wrap rounded-xl bg-[#d9fdd3]/60 p-3 text-sm text-ink-soft">{tplPreview}</p>
-                          <Button variant="whatsapp" loading={sending} disabled={Array.from({ length: tpl.paramCount }, (_v, i) => (tplParams[i] ?? "").trim()).some((v) => !v) || (!!tpl.header && !file)} onClick={() => void sendTemplate()}>Send {tpl.header ? "with picture" : "message"}</Button>
                         </>
+                      )}
+                      </div>
+                      {tpl && (
+                        <Button variant="whatsapp" className="w-full sm:w-auto" loading={sending} disabled={Array.from({ length: tpl.paramCount }, (_v, i) => (tplParams[i] ?? "").trim()).some((v) => !v) || (!!tpl.header && !file)} onClick={() => void sendTemplate()}>Send {tpl.header ? "with picture" : "message"}</Button>
                       )}
                     </div>
                   )}

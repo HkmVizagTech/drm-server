@@ -226,6 +226,51 @@ export function digitsOf(phone: string | null | undefined): string {
 
 
 /**
+ * Asked every time the WhatsApp icon on a brick is pressed: send from DRM's chat (the temple's number, with the
+ * brick's picture attached), or from the caller's own WhatsApp. Their own opens the donor's chat in WhatsApp
+ * (the phone app, or WhatsApp Web / Desktop if they are signed in there) with the message typed; a message
+ * opened this way cannot carry a picture itself, so it carries the picture's link.
+ */
+function WhereToSendDialog({ row, to, checking, onClose, onDrm }: { row: Row; to: string; checking: boolean; onClose: () => void; onDrm: () => void }) {
+  const text = thanksMessage(row);
+  const donor = row.donor_name ?? "the donor";
+  return (
+    <Modal title={`Send the brick to ${donor}`} onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <p className="text-ink-soft">Where should this message go from?</p>
+        <button
+          type="button"
+          onClick={onDrm}
+          disabled={checking}
+          className="flex w-full items-start gap-3 rounded-card border border-line-strong bg-surface p-3.5 text-left transition-colors hover:border-brand-300 hover:bg-brand-50 disabled:opacity-60"
+        >
+          <span className="mt-0.5 grid h-9 w-9 flex-none place-items-center rounded-full bg-brand-50 text-brand-700"><Icon name="message" size={18} /></span>
+          <span className="min-w-0">
+            <span className="block font-semibold text-ink">{checking ? "Opening…" : "Flaxxa WhatsApp (the temple's number, from DRM)"}</span>
+            <span className="mt-0.5 block text-ink-muted">Opens the chat in DRM with the brick picture attached, ready to send. If {donor} has not written in the last 24 hours, it uses the approved brick template.</span>
+          </span>
+        </button>
+        <a
+          href={`https://wa.me/${to}?text=${encodeURIComponent(text)}`}
+          target="_blank"
+          rel="noreferrer"
+          onClick={onClose}
+          className="flex w-full items-start gap-3 rounded-card border border-line-strong bg-surface p-3.5 text-left transition-colors hover:border-[#25D366] hover:bg-[#25D366]/10"
+        >
+          <span className="mt-0.5 grid h-9 w-9 flex-none place-items-center rounded-full bg-[#25D366]/15 text-[#25D366]">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d={WHATSAPP_PATH} /></svg>
+          </span>
+          <span className="min-w-0">
+            <span className="block font-semibold text-ink">Normal WhatsApp (my own number)</span>
+            <span className="mt-0.5 block text-ink-muted">Opens {donor}&apos;s chat in the WhatsApp you are signed in to, with the message typed. The picture goes as a link. After sending, tap <b>WhatsApp sent</b> on this brick.</span>
+          </span>
+        </a>
+      </div>
+    </Modal>
+  );
+}
+
+/**
  * The donor has not written to the temple in the last 24 hours, so WhatsApp will not let the temple's
  * number send them a normal message. Said before anything is tried, with the caller's own WhatsApp ready.
  */
@@ -278,6 +323,7 @@ function ContactIcons({ row }: { row: Row }) {
   const router = useRouter();
   const [checking, setChecking] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const to = digitsOf(row.phone);
   // `template` is given when the donor has not written in 24 hours: the chat then opens on the approved
   // brick-picture template, with the donor's name and the seva filled in and the brick's picture attached.
@@ -307,6 +353,7 @@ function ContactIcons({ row }: { row: Row }) {
       setBlocked(true);
     } finally {
       setChecking(false);
+      setChoosing(false);
     }
   };
   if (to.length < 10) return <span className="text-ink-faint">-</span>;
@@ -333,8 +380,7 @@ function ContactIcons({ row }: { row: Row }) {
         // First: has the donor written to the temple in the last 24 hours? Then the temple's number can send,
         // and DRM's chat opens with the brick picture and thank-you in the box. If not, WhatsApp would refuse
         // it, so the caller is told so and offered their own WhatsApp instead.
-        onClick={() => void openWhatsApp()}
-        disabled={checking}
+        onClick={() => setChoosing(true)}
         title={`WhatsApp ${name} the brick picture and message`}
         aria-label={`WhatsApp ${name} the brick picture and message`}
         className={`${base} text-[#25D366] hover:bg-[#25D366]/10 disabled:opacity-50`}
@@ -353,6 +399,7 @@ function ContactIcons({ row }: { row: Row }) {
       >
         <Icon name="mic" size={16} />
       </Link>
+      {choosing && <WhereToSendDialog row={row} to={to} checking={checking} onClose={() => setChoosing(false)} onDrm={() => void openWhatsApp()} />}
       {blocked && <CannotSendDialog row={row} to={to} onClose={() => setBlocked(false)} onOpenChat={() => openChat()} />}
     </div>
   );
