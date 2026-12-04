@@ -89,7 +89,6 @@ export default function CampaignPage() {
       ? [
           { key: "yes" as Tab, label: "Said yes", count: c.yes },
           { key: "came" as Tab, label: "Came", count: c.came_said_yes ?? 0 },
-          { key: "yes_not_came" as Tab, label: "Said yes, not arrived yet", count: Math.max(0, c.yes - (c.came_said_yes ?? 0)) },
           { key: "walk_in" as Tab, label: "Walk-ins", count: c.walk_ins ?? 0 },
           { key: "no" as Tab, label: "Said no", count: c.no },
         ]
@@ -212,7 +211,7 @@ export default function CampaignPage() {
                     <Td><StatusBadge p={p} /></Td>
                     {invitation && (
                       <Td>
-                        {p.answer === "yes" ? <Badge tone="good" dot>Coming</Badge> : p.answer === "no" ? <Badge tone="danger" dot>Not coming</Badge> : <span className="text-ink-faint">-</span>}
+                        {p.answer === "yes" ? <Badge tone="good" dot>Said yes</Badge> : p.answer === "no" ? <Badge tone="danger" dot>Said no</Badge> : <span className="text-ink-faint">-</span>}
                         {p.came_at && <Badge tone="brand" dot>Came</Badge>}
                       </Td>
                     )}

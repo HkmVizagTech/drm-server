@@ -730,6 +730,16 @@ export async function ingestWebhook(body: unknown): Promise<{ messages: number; 
              WHERE id = $1`,
             [conv.id, at, preview(p), real, optOut]
           );
+          // A reply proves the donor has our earlier messages in front of them: a message still shown as only
+          // "sent" (WhatsApp's tick for it not arrived, or lost) is read. Only ever moves a tick forward.
+          if (real) {
+            await pool.query(
+              `UPDATE wa_messages SET status = 'read', status_at = $2
+                WHERE conversation_id = $1 AND direction = 'outbound' AND status IN ('sent', 'delivered')
+                  AND created_at <= $2 AND created_at >= $2::timestamptz - INTERVAL '30 days'`,
+              [conv.id, at]
+            );
+          }
           publish({ t: 'msg', c: conv.id });
           if (p.mediaUrl) void persistInboundMedia(ins.rows[0].id).then(() => publish({ t: 'status', c: conv.id }));
         } catch (e) {
