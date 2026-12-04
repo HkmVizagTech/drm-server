@@ -3634,3 +3634,39 @@ CREATE TABLE IF NOT EXISTS wa_campaign_tags (
   set_by UUID REFERENCES users(id) ON DELETE SET NULL,
   set_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ===========================================================================
+-- DONOR CARE: calls to donors worth a personal call (services/donorCare.ts).
+--   held     donors a WhatsApp campaign could not reach because Meta held the message back
+--            (131049: the number is fine). `context` is the campaign run, so a call made for one
+--            campaign does not tick the donor off the next one.
+--   stopped  donors who gave in at least two different months and have not given for 60 days.
+-- One row per call. The lists read each donor's latest call; nothing here touches leads,
+-- donations or the people record.
+-- ===========================================================================
+CREATE TABLE IF NOT EXISTS donor_care_calls (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  person_id UUID NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  list VARCHAR(20) NOT NULL,
+  context VARCHAR(200) NOT NULL DEFAULT '',
+  outcome VARCHAR(20) NOT NULL,
+  note TEXT,
+  follow_up_on DATE,
+  called_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  called_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_donor_care_calls_person ON donor_care_calls (person_id, list, context, called_at DESC);
+
+-- Donor care calls go into the ordinary call log too (lead_activities, against the donor's lead), so they count
+-- in Team activity, My calls and the reports for the caller who made them - the same arrangement as the Seva wall
+-- above. A donor with no lead gets one with this closed, neutral status, so it never joins a queue or the
+-- follow-ups; the two dispositions are inactive (never buttons on the calling screen); the call is written to the log without
+-- moving the lead (services: routes/donorCare.ts).
+INSERT INTO crm_statuses (slug, label, tone, sort_order, is_won, is_lost, is_open) VALUES
+  ('donor_care', 'Donor care', 'slate', 57, FALSE, FALSE, FALSE)
+ON CONFLICT (slug) DO NOTHING;
+
+INSERT INTO crm_dispositions (slug, label, counts_connected, suggests_status, wants_follow_up, sort_order, active) VALUES
+  ('donor_care_answered',  'Donor care - answered',     TRUE,  NULL, FALSE, 140, FALSE),
+  ('donor_care_no_answer', 'Donor care - not answered', FALSE, NULL, FALSE, 150, FALSE)
+ON CONFLICT (slug) DO NOTHING;

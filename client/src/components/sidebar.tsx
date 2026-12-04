@@ -110,6 +110,8 @@ export const navGroups: NavGroup[] = [
     items: [
       { href: "/people", label: "People", icon: "users" },
       { href: "/donations", label: "Donations", icon: "rupee" },
+      // Donors worth a personal call: Meta held a campaign back from them, or they stopped giving.
+      { href: "/donor-care", label: "Donor care", icon: "phoneOutgoing", roles: CALLING_AND_UP },
       // Where the money came from, page by page - the drill-down behind the dashboard's tiles.
       { href: "/pages", label: "Donation pages", icon: "sheet", roles: ["admin", "accountant"] },
       { href: "/subscriptions", label: "Recurring", icon: "refresh", roles: ["admin", "accountant"] },

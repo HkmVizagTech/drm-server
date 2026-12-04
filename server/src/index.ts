@@ -61,6 +61,7 @@ import { scheduleBirthdayAnniversaryCheck, scheduleDevoteeReminders, scheduleNot
 import notificationsRoutes from './routes/notifications';
 import waThanksRoutes from './routes/waThanks';
 import waChatRoutes, { webhookRouter as waChatWebhook } from './routes/waChat';
+import donorCareRoutes from './routes/donorCare';
 import phoneAppRoutes from './routes/phoneApp';
 import unmatchedCallsRoutes from './routes/unmatchedCalls';
 import phoneDialerRoutes from './routes/phoneDialer';
@@ -305,6 +306,8 @@ app.use('/api/wa-thanks', waThanksRoutes);
 // Callers and admins chat with donors on WhatsApp. The webhook is public (shared secret); the rest is signed in.
 app.use('/api/wa-chat-webhook', waChatWebhook);
 app.use('/api/wa-chat', waChatRoutes);
+// Donor care: donors worth a personal call (Meta held the campaign back, or they stopped giving). Admins and callers.
+app.use('/api/donor-care', donorCareRoutes);
 // The Android app: calls and recordings from callers' phones.
 app.use('/api/app', phoneAppRoutes);
 app.use('/api/unmatched-calls', unmatchedCallsRoutes);
