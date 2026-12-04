@@ -78,6 +78,7 @@ export default function WhatsAppCampaignsPage() {
                 <Th align="right">Delivered</Th>
                 <Th align="right">Read</Th>
                 <Th align="right">Failed</Th>
+                <Th align="right">Via link</Th>
                 <Th align="right">Gave in {GIFT_DAYS} days</Th>
                 {answers && <Th align="right">Coming</Th>}
               </Thead>
@@ -105,6 +106,16 @@ export default function WhatsAppCampaignsPage() {
                     <Td align="right">
                       <span className={`tabular-nums ${c.failed ? "text-danger" : ""}`}>{number(c.failed)}</span>
                       <div className="text-xs text-ink-muted">{pct(c.failed, c.sent)}</div>
+                    </Td>
+                    <Td align="right">
+                      {c.link?.tag ? (
+                        <>
+                          <span className="font-semibold tabular-nums text-good">{currency(c.link.raised)}</span>
+                          <div className="text-xs text-ink-muted">{number(c.link.donations)} via “{c.link.tag}”</div>
+                        </>
+                      ) : (
+                        <span className="text-ink-faint">No link</span>
+                      )}
                     </Td>
                     <Td align="right">
                       <span className="font-semibold tabular-nums text-ink">{currency(c.raised)}</span>

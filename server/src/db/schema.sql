@@ -3624,3 +3624,13 @@ CREATE TABLE IF NOT EXISTS wa_campaign_checkins (
   checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (run, phone)
 );
+
+/* A WhatsApp campaign run's link tag: the utm_campaign its donate link carries (e.g. "ekd"), so DRM can count the
+   donations that came through the link (services/waCampaigns.ts). With no row the tag is the run's template name;
+   a row overrides it, and an empty tag means "this campaign had no link". */
+CREATE TABLE IF NOT EXISTS wa_campaign_tags (
+  run VARCHAR(200) PRIMARY KEY,
+  utm_campaign VARCHAR(120) NOT NULL DEFAULT '',
+  set_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  set_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -12,6 +12,7 @@ import { currency, dateTime, number } from "@/lib/format";
 import {
   Alert, Badge, Button, buttonClass, Card, EmptyState, PageHeader, SearchInput, Skeleton, StatTile, TableShell, Tabs, Tbody, Td, Th, Thead,
 } from "@/components/ui";
+import { CampaignLink } from "@/components/whatsapp/campaign-link";
 import {
   accepted, type CampaignPerson, type CampaignSummary, downloadCsv, FAIL_REASONS, GIFT_DAYS, hasAnswers, pct,
 } from "@/components/whatsapp/campaigns";
@@ -42,16 +43,20 @@ export default function CampaignPage() {
   const [exporting, setExporting] = useState(false);
   const seq = useRef(0);
 
-  useEffect(() => {
-    apiClient
-      .get<{ campaign: CampaignSummary }>(`/api/wa-chat/campaigns/${encodeURIComponent(id)}`)
-      .then((r) => {
-        setC(r.campaign);
-        // An invitation opens on who is coming.
-        if (hasAnswers(r.campaign)) setTab("yes");
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load"));
-  }, [id]);
+  const loadSummary = useCallback(
+    (first: boolean) => {
+      apiClient
+        .get<{ campaign: CampaignSummary }>(`/api/wa-chat/campaigns/${encodeURIComponent(id)}`)
+        .then((r) => {
+          setC(r.campaign);
+          // An invitation opens on who is coming.
+          if (first && hasAnswers(r.campaign)) setTab("yes");
+        })
+        .catch((e) => setError(e instanceof Error ? e.message : "Could not load"));
+    },
+    [id]
+  );
+  useEffect(() => { loadSummary(true); }, [loadSummary]);
 
   // The people in the tab; a search waits for typing to pause, and only the latest request's answer is shown.
   const loadPeople = useCallback(
@@ -140,6 +145,8 @@ export default function CampaignPage() {
           <StatTile label="No reply" value={number(c.no_reply)} />
         </div>
       )}
+
+      <CampaignLink id={id} name={c.name ?? "campaign"} onChanged={() => loadSummary(false)} />
 
       {c.failed > 0 && (
         <Card>

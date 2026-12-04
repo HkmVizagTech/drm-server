@@ -12,8 +12,8 @@ import { authenticate, authorize } from '../middleware/auth';
 import { deleteObject } from '../services/storage';
 import { addClient, publish } from '../services/waEvents';
 import {
-  campaignCsv, campaignPeople, campaignSummary, CAMPAIGN_ID_RE, checkIn, cleanupNumbers, gateCounts, gateList, listCampaigns,
-  TABS, undoCheckIn, type Tab,
+  campaignCsv, campaignPeople, campaignSummary, CAMPAIGN_ID_RE, checkIn, cleanupNumbers, gateCounts, gateList, linkCsv,
+  linkDonations, listCampaigns, setTag, tagSuggestions, TABS, undoCheckIn, type Tab,
 } from '../services/waCampaigns';
 import { searchContacts, syncContacts, syncStatus } from '../services/whatsappContacts';
 import { importHistory, importStatus } from '../services/waHistoryImport';
@@ -434,6 +434,50 @@ router.get('/campaigns/:id/export', async (req, res) => {
   } catch (e) {
     console.error('waChat.campaign export error:', (e as Error).message);
     res.status(500).json({ error: 'Could not export the list.' });
+  }
+});
+
+/** Donations through the campaign's link (its utm_campaign tag), where they came from, and tags to pick from. */
+router.get('/campaigns/:id/link', async (req, res) => {
+  const id = campaignId(req);
+  if (!id) return res.status(404).json({ error: 'Campaign not found' });
+  try {
+    const [r, suggestions] = await Promise.all([linkDonations(id), tagSuggestions(id)]);
+    if (!r) return res.status(404).json({ error: 'Campaign not found' });
+    res.json({ ...r, suggestions: suggestions ?? [] });
+  } catch (e) {
+    console.error('waChat.campaign link error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not load the link donations.' });
+  }
+});
+
+router.get('/campaigns/:id/link-export', async (req, res) => {
+  const id = campaignId(req);
+  if (!id) return res.status(404).json({ error: 'Campaign not found' });
+  try {
+    const csv = await linkCsv(id);
+    if (csv === null) return res.status(404).json({ error: 'Campaign not found' });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.send(csv);
+  } catch (e) {
+    console.error('waChat.campaign link export error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not export the list.' });
+  }
+});
+
+/** Set the campaign's link tag (admin). Body { tag }: a utm_campaign, '' for "no link", or null for the template name. */
+router.put('/campaigns/:id/tag', authorize('admin'), async (req, res) => {
+  const id = campaignId(req);
+  if (!id) return res.status(404).json({ error: 'Campaign not found' });
+  const raw = req.body?.tag;
+  const tag = raw === null || raw === undefined ? null : String(raw).trim();
+  if (tag !== null && tag.length > 120) return res.status(400).json({ error: 'That tag is too long.' });
+  try {
+    if (!(await setTag(id, tag, req.user?.userId ?? null))) return res.status(404).json({ error: 'Campaign not found' });
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('waChat.campaign tag error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not save the tag.' });
   }
 });
 

@@ -24,9 +24,34 @@ export interface CampaignSummary {
   no_reply: number;
   donors: number;
   raised: number;
+  /** Donations through the campaign's link (its utm_campaign tag). */
+  link: LinkStats | null;
   came?: number;
   came_said_yes?: number;
   walk_ins?: number;
+}
+
+export interface LinkStats {
+  /** The utm_campaign counted; null when the campaign has no link. */
+  tag: string | null;
+  /** Whether an admin chose the tag (false: it is the template name). */
+  tag_set: boolean;
+  from: string;
+  until: string;
+  donations: number;
+  donors: number;
+  raised: number;
+}
+
+export interface LinkDonation {
+  name: string | null;
+  phone: string | null;
+  amount: number;
+  given_at: string;
+  utm_source: string | null;
+  utm_medium: string | null;
+  page: string | null;
+  was_sent: boolean;
 }
 
 export interface CampaignPerson {

@@ -23,6 +23,13 @@
 // 7 days before it. A donation counts once, for the latest such message. Recurring charges are left out: a
 // standing instruction is not something a message caused.
 //
+// GIVING THROUGH THE CAMPAIGN LINK
+// The donate link in a campaign carries utm_campaign (e.g. "ekd"), and both websites forward it to DRM on the
+// donation. A run's link tag is set on its page, or defaults to its template name. A tag is often reused (every
+// Ekadashi), so a run counts the tagged donations from its first send until the next run with the same tag, at
+// most LINK_MAX_DAYS. This is exact (the donor came through the link), unlike "gave within 7 days", which also
+// counts donors who gave some other way after getting the message.
+//
 // WHY A SEND FAILED
 // WhatsApp's error says why, and the reasons need different handling:
 //   not_on_whatsapp  131026 "undeliverable": usually not a WhatsApp number - remove it from the CRM, call instead
@@ -147,6 +154,8 @@ export interface CampaignSummary {
   /** Recipients who gave in the GIFT_DAYS after their message, and how much. */
   donors: number;
   raised: number;
+  /** Donations that came through the campaign's link (utm_campaign), when it has one. */
+  link: LinkStats | null;
   /** Check-ins at the temple (invitations only). */
   came?: number;
   came_said_yes?: number;
@@ -189,7 +198,8 @@ async function loadCampaigns(limit: number): Promise<CampaignSummary[]> {
     [r.rows.map((x) => x.name)]
   );
   const tpl = new Map(templates.rows.map((x) => [x.run as string, x.template as string | null]));
-  return r.rows.map((x) => ({ ...x, template: tpl.get(x.name) ?? null }));
+  const links = await linkStats(r.rows.map((x) => x.name as string));
+  return r.rows.map((x) => ({ ...x, template: tpl.get(x.name) ?? null, link: links.get(x.name) ?? null }));
 }
 
 /** The run a campaign id belongs to, and every part's id. Null when there is no such campaign. */
@@ -211,7 +221,7 @@ const RUN_SCOPE = `SELECT m.*, m.campaign_run AS run FROM wa_messages m WHERE m.
 export async function campaignSummary(campaignId: string): Promise<CampaignSummary | null> {
   const run = await runOf(campaignId);
   if (!run) return null;
-  const [r, head, checks] = await Promise.all([
+  const [r, head, checks, links] = await Promise.all([
     pool.query(
       `WITH ${BASE(RUN_SCOPE)}
        SELECT ${COUNTS} FROM cm LEFT JOIN ans a ON a.msg_id = cm.id LEFT JOIN gifts g ON g.msg_id = cm.id`,
@@ -223,13 +233,167 @@ export async function campaignSummary(campaignId: string): Promise<CampaignSumma
       [run.run]
     ),
     checkinCounts(run),
+    linkStats([run.run]),
   ]);
   return {
     id: campaignId, name: run.run, parts: run.ids.length,
     template: head.rows[0].template, first_sent_at: head.rows[0].first_sent_at, last_sent_at: head.rows[0].last_sent_at,
     ...r.rows[0],
     ...checks,
+    link: links.get(run.run) ?? null,
   };
+}
+
+/* ------------------------------------------------------- the campaign link */
+
+/** The longest a run's link keeps counting, when no later run reuses its tag. */
+export const LINK_MAX_DAYS = 30;
+
+export interface LinkStats {
+  /** The utm_campaign counted, lower-case; null when the run has no link. */
+  tag: string | null;
+  /** Whether someone chose the tag (false: it is the template name). */
+  tag_set: boolean;
+  from: string;
+  until: string;
+  donations: number;
+  donors: number;
+  raised: number;
+}
+
+/** Every run with its tag and the window its link counts in (see GIVING THROUGH THE CAMPAIGN LINK). */
+const LINK_WINDOWS = `
+  runs_all AS (
+    SELECT m.campaign_run AS run, MIN(m.created_at) AS first_at, MAX(m.template_name) AS tpl
+      FROM wa_messages m WHERE m.campaign_run IS NOT NULL AND m.direction = 'outbound' GROUP BY 1
+  ),
+  tagged AS (
+    SELECT ra.run, ra.first_at, NULLIF(lower(btrim(COALESCE(t.utm_campaign, ra.tpl, ''))), '') AS tag, (t.run IS NOT NULL) AS tag_set
+      FROM runs_all ra LEFT JOIN wa_campaign_tags t ON t.run = ra.run
+  ),
+  windows AS (
+    SELECT a.run, a.tag, a.tag_set, a.first_at,
+           LEAST(a.first_at + INTERVAL '${LINK_MAX_DAYS} days',
+                 COALESCE((SELECT MIN(b.first_at) FROM tagged b WHERE b.tag = a.tag AND b.first_at > a.first_at), 'infinity'::timestamptz)) AS until
+      FROM tagged a
+  )`;
+
+/** What a link donation must be: tagged, in the run's window, not a recurring charge (a standing instruction is not
+    a click). $1 tag, $2 from, $3 until. */
+const LINK_DONATION = `lower(d.utm_campaign) = $1 AND d.created_at >= $2 AND d.created_at < $3
+  AND d.amount > 0 AND COALESCE(d.type, '') <> 'recurring'`;
+
+/** Donations through each run's link. */
+export async function linkStats(runs: string[]): Promise<Map<string, LinkStats>> {
+  if (!runs.length) return new Map();
+  const r = await pool.query(
+    `WITH ${LINK_WINDOWS}
+     SELECT w.run, w.tag, w.tag_set, w.first_at AS "from", w.until,
+            COUNT(d.id)::int AS donations, COUNT(DISTINCT d.person_id)::int AS donors, COALESCE(SUM(d.amount), 0)::float8 AS raised
+       FROM windows w
+       LEFT JOIN live_donations d
+         ON w.tag IS NOT NULL AND lower(d.utm_campaign) = w.tag
+        AND d.created_at >= w.first_at AND d.created_at < w.until
+        AND d.amount > 0 AND COALESCE(d.type, '') <> 'recurring'
+      WHERE w.run = ANY($1)
+      GROUP BY w.run, w.tag, w.tag_set, w.first_at, w.until`,
+    [runs]
+  );
+  return new Map(
+    r.rows.map((x) => [
+      x.run as string,
+      { tag: x.tag, tag_set: x.tag_set, from: x.from, until: x.until, donations: x.donations, donors: x.donors, raised: x.raised },
+    ])
+  );
+}
+
+export interface LinkDonation {
+  name: string | null;
+  phone: string | null;
+  amount: number;
+  given_at: string;
+  utm_source: string | null;
+  utm_medium: string | null;
+  page: string | null;
+  /** Whether this number was sent the campaign (false: the link was forwarded, or they gave with another number). */
+  was_sent: boolean;
+}
+
+export interface LinkSource { utm_source: string | null; utm_medium: string | null; donations: number; raised: number }
+
+/** The donations through a run's link, newest first, and a split by utm_source / utm_medium. `limit` null: everyone. */
+export async function linkDonations(
+  campaignId: string,
+  limit: number | null = PAGE_MAX
+): Promise<{ link: LinkStats | null; rows: LinkDonation[]; sources: LinkSource[] } | null> {
+  const run = await runOf(campaignId);
+  if (!run) return null;
+  const link = (await linkStats([run.run])).get(run.run) ?? null;
+  if (!link?.tag) return { link, rows: [], sources: [] };
+  const [rows, sources] = await Promise.all([
+    pool.query(
+      `SELECT COALESCE(NULLIF(d.given_name, ''), p.name) AS name, p.phone, d.amount::float8 AS amount, d.created_at AS given_at,
+              d.utm_source, d.utm_medium, d.source_page AS page,
+              EXISTS (SELECT 1 FROM wa_conversations c JOIN wa_messages m ON m.conversation_id = c.id
+                       WHERE c.phone = right(regexp_replace(p.phone, '\\D', '', 'g'), 10)
+                         AND m.campaign_run = $4 AND m.direction = 'outbound') AS was_sent
+         FROM live_donations d LEFT JOIN live_people p ON p.id = d.person_id
+        WHERE ${LINK_DONATION}
+        ORDER BY d.created_at DESC ${limit ? `LIMIT ${Number(limit)}` : ''}`,
+      [link.tag, link.from, link.until, run.run]
+    ),
+    pool.query(
+      `SELECT d.utm_source, d.utm_medium, COUNT(*)::int AS donations, SUM(d.amount)::float8 AS raised
+         FROM live_donations d WHERE ${LINK_DONATION} GROUP BY 1, 2 ORDER BY raised DESC`,
+      [link.tag, link.from, link.until]
+    ),
+  ]);
+  return { link, rows: rows.rows, sources: sources.rows };
+}
+
+/** The link donations as CSV (everyone). */
+export async function linkCsv(campaignId: string): Promise<string | null> {
+  const r = await linkDonations(campaignId, null);
+  if (!r) return null;
+  const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['Name', 'Phone', 'Amount (Rs)', 'Given at', 'utm_source', 'utm_medium', 'Page', 'Was sent the campaign'].map(q).join(',')];
+  for (const d of r.rows) {
+    lines.push([d.name ?? '', d.phone ?? '', d.amount, new Date(d.given_at).toISOString(), d.utm_source ?? '', d.utm_medium ?? '', d.page ?? '', d.was_sent ? 'Yes' : 'No'].map(q).join(','));
+  }
+  return '﻿' + lines.join('\n');
+}
+
+/** utm_campaign values on donations in the week after a run started: the likely tags, to pick from. */
+export async function tagSuggestions(campaignId: string): Promise<{ tag: string; donations: number; raised: number }[] | null> {
+  const run = await runOf(campaignId);
+  if (!run) return null;
+  const r = await pool.query(
+    `WITH s AS (SELECT MIN(created_at) AS t FROM wa_messages WHERE campaign_run = $1 AND direction = 'outbound')
+     SELECT lower(d.utm_campaign) AS tag, COUNT(*)::int AS donations, SUM(d.amount)::float8 AS raised
+       FROM live_donations d, s
+      WHERE d.utm_campaign IS NOT NULL AND btrim(d.utm_campaign) <> ''
+        AND d.created_at >= s.t AND d.created_at < s.t + INTERVAL '7 days'
+      GROUP BY 1 ORDER BY donations DESC LIMIT 8`,
+    [run.run]
+  );
+  return r.rows;
+}
+
+/** Set a run's link tag. '' means the campaign had no link; null goes back to the template name. */
+export async function setTag(campaignId: string, tag: string | null, userId: string | null): Promise<boolean> {
+  const run = await runOf(campaignId);
+  if (!run) return false;
+  if (tag === null) {
+    await pool.query(`DELETE FROM wa_campaign_tags WHERE run = $1`, [run.run]);
+  } else {
+    await pool.query(
+      `INSERT INTO wa_campaign_tags (run, utm_campaign, set_by) VALUES ($1, $2, $3)
+       ON CONFLICT (run) DO UPDATE SET utm_campaign = EXCLUDED.utm_campaign, set_by = EXCLUDED.set_by, set_at = NOW()`,
+      [run.run, tag.trim().toLowerCase().slice(0, 120), userId]
+    );
+  }
+  listCache = null; // the list shows each run's link amount
+  return true;
 }
 
 /* ------------------------------------------------------------------ people */
