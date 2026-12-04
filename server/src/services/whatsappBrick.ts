@@ -19,7 +19,7 @@ export interface BrickMessage {
   donorPhone: string;
   image: { bytes: Buffer; mime: string };
 }
-export type BrickResult = { ok: true } | { ok: false; reason: 'not_configured' | 'rejected' | 'failed'; detail?: string };
+export type BrickResult = { ok: true; wamid: string | null } | { ok: false; reason: 'not_configured' | 'rejected' | 'failed'; detail?: string };
 export type BrickSender = (m: BrickMessage) => Promise<BrickResult>;
 
 const flaxxaSender: BrickSender = async (m) => {
@@ -49,10 +49,11 @@ const flaxxaSender: BrickSender = async (m) => {
       signal: AbortSignal.timeout(30000),
     });
     const body = (await res.json().catch(() => ({}))) as { message_wamid?: string; wamid?: string };
-    if (!body.message_wamid && !body.wamid) {
+    const wamid = body.message_wamid || body.wamid || null;
+    if (!wamid) {
       return { ok: false, reason: 'rejected', detail: JSON.stringify(body).slice(0, 200) };
     }
-    return { ok: true };
+    return { ok: true, wamid: String(wamid) };
   } catch (e) {
     return { ok: false, reason: 'failed', detail: (e as Error).message };
   }

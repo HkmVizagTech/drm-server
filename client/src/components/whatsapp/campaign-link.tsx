@@ -6,9 +6,11 @@
 // the tag; the suggestions are the tags seen on donations in the week after the campaign went out.
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { currency, dateTime, number } from "@/lib/format";
+import { currency, dateTime, number, shortDate } from "@/lib/format";
 import { Alert, Badge, Button, Card, Input, Skeleton, TableShell, Tbody, Td, Th, Thead } from "@/components/ui";
 import { toast } from "@/components/toast";
 import { downloadCsv, type LinkDonation, type LinkStats } from "@/components/whatsapp/campaigns";
@@ -22,6 +24,7 @@ interface LinkData {
 
 export function CampaignLink({ id, name, onChanged }: { id: string; name: string; onChanged: () => void }) {
   const { user } = useAuth();
+  const router = useRouter();
   const isAdmin = user?.role === "admin";
   const base = `/api/wa-chat/campaigns/${encodeURIComponent(id)}`;
   const [data, setData] = useState<LinkData | null>(null);
@@ -140,7 +143,7 @@ export function CampaignLink({ id, name, onChanged }: { id: string; name: string
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-xs text-ink-muted">
               {data.rows.length < link.donations ? `Latest ${number(data.rows.length)} of ${number(link.donations)}. ` : ""}
-              “Forwarded” means the number was not sent this campaign: the link was shared, or they gave with another number.
+              Click a donor to open their profile. “Forwarded” means the number was not sent this campaign: the link was shared, or they gave with another number.
             </p>
             <Button size="sm" variant="secondary" icon="download" loading={exporting} onClick={exportCsv}>Download</Button>
           </div>
@@ -150,16 +153,35 @@ export function CampaignLink({ id, name, onChanged }: { id: string; name: string
               <Th>Phone</Th>
               <Th align="right">Amount</Th>
               <Th>When</Th>
+              <Th align="right">Times given</Th>
+              <Th align="right">Total given</Th>
               <Th>Page</Th>
               <Th>{""}</Th>
             </Thead>
             <Tbody>
               {data.rows.map((d, i) => (
-                <tr key={`${d.phone}-${d.given_at}-${i}`}>
-                  <Td className="font-medium text-ink">{d.name || "-"}</Td>
+                <tr
+                  key={`${d.phone}-${d.given_at}-${i}`}
+                  className={d.person_id ? "cursor-pointer" : undefined}
+                  onClick={d.person_id ? () => router.push(`/people/${d.person_id}`) : undefined}
+                >
+                  <Td className="font-medium text-ink">
+                    {d.person_id ? (
+                      <Link href={`/people/${d.person_id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{d.name || "-"}</Link>
+                    ) : (d.name || "-")}
+                  </Td>
                   <Td className="tabular-nums">{d.phone || "-"}</Td>
                   <Td align="right" className="tabular-nums">{currency(d.amount)}</Td>
                   <Td>{dateTime(d.given_at)}</Td>
+                  <Td align="right" className="tabular-nums">
+                    {d.gifts <= 1 ? <Badge tone="brand">First gift</Badge> : (
+                      <>
+                        {number(d.gifts)}
+                        {d.first_given_at && <div className="text-xs text-ink-muted">since {shortDate(d.first_given_at)}</div>}
+                      </>
+                    )}
+                  </Td>
+                  <Td align="right" className="tabular-nums">{currency(d.total_given)}</Td>
                   <Td className="text-ink-muted">{d.page || "-"}</Td>
                   <Td>{d.was_sent ? <Badge tone="good">Sent this</Badge> : <Badge tone="info">Forwarded</Badge>}</Td>
                 </tr>

@@ -52,7 +52,7 @@ import pool from '../db/pool';
 import { authenticate } from '../middleware/auth';
 import { isConfigured, putObject, getObject, deleteObject, publicUrl } from '../services/storage';
 import { sendBrickToDevotee } from '../services/whatsappBrick';
-import { ensureConversation, sendOutbound, sniffMime, windowOpen, chatTemplates } from '../services/whatsappChat';
+import { ensureConversation, sendOutbound, sniffMime, windowOpen, chatTemplates, recordSentElsewhere } from '../services/whatsappChat';
 import { notify } from '../services/notifications';
 import { upsertLead, logCallForLead } from './crm';
 import { fetchDonorSnapshot, isSiteConfigured, type SiteKey } from '../services/hkmvClient';
@@ -1515,11 +1515,12 @@ router.post('/:ref/approve', allow(...REVIEW), async (req, res) => {
       ).rows[0];
       const bytes: Buffer | null = pic ? (pic.r2_key ? await getObject(pic.r2_key) : pic.data) : null;
       if (bytes) {
+        const values = [row.honoree_name || row.donor_name || '', row.donor_name || '', row.phone || ''];
         const out = await sendBrickToDevotee({
           devoteePhone: String(row.devotee_phone),
-          honoree: row.honoree_name || row.donor_name || '',
-          donorName: row.donor_name || '',
-          donorPhone: row.phone || '',
+          honoree: values[0],
+          donorName: values[1],
+          donorPhone: values[2],
           image: { bytes, mime: pic.mime },
         });
         if (out.ok) {
@@ -1528,6 +1529,22 @@ router.post('/:ref/approve', allow(...REVIEW), async (req, res) => {
         } else {
           whatsapp = out.reason === 'not_configured' ? 'not_configured' : 'failed';
           if (out.reason !== 'not_configured') console.error('seva-wall devotee WhatsApp:', out.reason, out.detail ?? '');
+        }
+        // Keep it in the devotee's WhatsApp chat in DRM, sent or refused (not when WhatsApp is not set up).
+        if (out.ok || out.reason !== 'not_configured') {
+          const name = process.env.FLAXXA_BRICK_TEMPLATE || null;
+          const tpl = name ? (await chatTemplates().catch(() => [])).find((t) => t.name === name) : null;
+          const body = tpl?.body
+            ? tpl.body.replace(/\{\{(\d+)\}\}/g, (_m, n) => values[Number(n) - 1] || '-')
+            : `Brick approved: ${values[0] || '-'}\nDonor: ${values[1] || '-'} ${values[2]}`.trim();
+          const ext = pic.mime === 'image/png' ? 'png' : pic.mime === 'image/webp' ? 'webp' : 'jpg';
+          await recordSentElsewhere(String(row.devotee_phone), req.user?.userId ?? null, {
+            templateName: name,
+            body,
+            image: { bytes, mime: pic.mime, filename: `brick.${ext}` },
+            wamid: out.ok ? out.wamid : null,
+            error: out.ok ? undefined : `WhatsApp did not take it: ${out.detail ?? out.reason}`,
+          });
         }
       }
     } catch (e) {

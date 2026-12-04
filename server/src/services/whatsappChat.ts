@@ -1005,5 +1005,40 @@ export async function sendOutbound(conv: Conversation, userId: string, input: Ou
   return { ok: true, message: row };
 }
 
+/**
+ * Keep in the chat a message the temple number sent by another route - the "brick approved" template a devotee
+ * gets (services/whatsappBrick.ts) - so the chat shows everything the number sent. Its wamid lets WhatsApp's
+ * delivered/read reports update it like any other message. Never throws: the send has already happened.
+ */
+export async function recordSentElsewhere(
+  rawPhone: string,
+  userId: string | null,
+  m: { templateName: string | null; body: string; image?: { bytes: Buffer; mime: string; filename: string }; wamid?: string | null; error?: string; at?: Date }
+): Promise<void> {
+  try {
+    const conv = await ensureConversation(rawPhone);
+    if (!conv) return;
+    const mediaKey = m.image ? await saveMedia(m.image.bytes, m.image.mime, m.image.filename) : null;
+    const body = m.body.trim().slice(0, MAX_TEXT) || null;
+    await pool.query(
+      `INSERT INTO wa_messages (conversation_id, direction, msg_type, body, media_key, media_mime, media_name, media_size, template_name, status, error, sent_by, wamid, created_at, status_at)
+       VALUES ($1, 'outbound', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, NOW()), COALESCE($13, NOW()))`,
+      [
+        conv.id, mediaKey ? 'image' : 'template', body, mediaKey,
+        mediaKey ? m.image!.mime : null, mediaKey ? m.image!.filename : null, mediaKey ? m.image!.bytes.length : null,
+        m.templateName, m.error ? 'failed' : 'sent', m.error ? m.error.slice(0, 300) : null, userId, m.wamid || null, m.at ?? null,
+      ]
+    );
+    await pool.query(
+      `UPDATE wa_conversations SET last_message_at = COALESCE($3, NOW()), last_message_text = $2, last_message_dir = 'outbound', updated_at = NOW()
+        WHERE id = $1 AND (last_message_at IS NULL OR last_message_at <= COALESCE($3, NOW()))`,
+      [conv.id, (body ?? 'Photo').slice(0, 140), m.at ?? null]
+    );
+    publish({ t: 'msg', c: conv.id });
+  } catch (e) {
+    console.error('whatsapp record-sent-elsewhere error:', (e as Error).message);
+  }
+}
+
 /** For tests and logs: a short stable fingerprint, never the number itself. */
 export const shortHash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 8);

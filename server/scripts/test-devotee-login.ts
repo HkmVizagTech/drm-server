@@ -178,11 +178,20 @@ async function main() {
   const caller = generateToken({ userId: '22222222-2222-2222-2222-222222222222', role: 'caller' } as never);
   await pool.query(`INSERT INTO users (id, name, email, password_hash, role) VALUES ('22222222-2222-2222-2222-222222222222', 'Caller', 'c@t', 'x', 'caller') ON CONFLICT DO NOTHING`);
   const told: BrickMessage[] = [];
-  setBrickSender(async (m) => { told.push(m); return { ok: true }; });
+  setBrickSender(async (m) => { told.push(m); return { ok: true, wamid: `wamid.TEST.${Date.now()}` }; });
   r = await call('POST', `/api/seva-wall/${item}/approve`, {}, token);
   check('a devotee cannot approve', r.status === 403, r);
   r = await call('POST', `/api/seva-wall/${item}/approve`, {}, caller);
   check('the caller approves', r.status === 200 && r.body.status === 'sent' && r.body.whatsapp === 'sent', r);
+  {
+    const kept = await pool.query(
+      `SELECT m.direction, m.msg_type, m.status, m.wamid, m.body, m.media_key FROM wa_messages m JOIN wa_conversations c ON c.id = m.conversation_id
+        WHERE c.phone = RIGHT((SELECT d.phone FROM devotees d JOIN seva_wall_items i ON i.created_by = d.user_id WHERE i.id = $1), 10)
+          AND m.wamid LIKE 'wamid.TEST.%'`,
+      [item]
+    );
+    check('the approved-brick message is kept in the devotee\'s WhatsApp chat', kept.rowCount === 1 && kept.rows[0].direction === 'outbound' && kept.rows[0].status === 'sent' && !!kept.rows[0].body && !!kept.rows[0].media_key, kept.rows);
+  }
   check('the devotee was sent the picture with the donor\'s name and number',
     told.length === 1 && told[0].devoteePhone === '9000000001' && told[0].donorName === 'Donor' && told[0].donorPhone === '9222222222' && told[0].honoree === 'Sri Honoree' && told[0].image.bytes.length === 4, told);
   check('and it is noted', (await pool.query(`SELECT devotee_notified_at FROM seva_wall_items WHERE id = $1`, [item])).rows[0].devotee_notified_at !== null);

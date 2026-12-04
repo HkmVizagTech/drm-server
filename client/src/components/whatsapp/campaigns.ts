@@ -44,6 +44,8 @@ export interface LinkStats {
 }
 
 export interface LinkDonation {
+  /** The donor in DRM, to open their profile. */
+  person_id: string | null;
   name: string | null;
   phone: string | null;
   amount: number;
@@ -52,6 +54,10 @@ export interface LinkDonation {
   utm_medium: string | null;
   page: string | null;
   was_sent: boolean;
+  /** The donor's giving in DRM, all time (this gift included). */
+  gifts: number;
+  total_given: number;
+  first_given_at: string | null;
 }
 
 export interface CampaignPerson {

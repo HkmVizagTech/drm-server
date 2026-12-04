@@ -307,6 +307,8 @@ export async function linkStats(runs: string[]): Promise<Map<string, LinkStats>>
 }
 
 export interface LinkDonation {
+  /** The donor in DRM, to open their profile. */
+  person_id: string | null;
   name: string | null;
   phone: string | null;
   amount: number;
@@ -316,6 +318,10 @@ export interface LinkDonation {
   page: string | null;
   /** Whether this number was sent the campaign (false: the link was forwarded, or they gave with another number). */
   was_sent: boolean;
+  /** The donor's giving in DRM, all time (this gift included). */
+  gifts: number;
+  total_given: number;
+  first_given_at: string | null;
 }
 
 export interface LinkSource { utm_source: string | null; utm_medium: string | null; donations: number; raised: number }
@@ -331,12 +337,17 @@ export async function linkDonations(
   if (!link?.tag) return { link, rows: [], sources: [] };
   const [rows, sources] = await Promise.all([
     pool.query(
-      `SELECT COALESCE(NULLIF(d.given_name, ''), p.name) AS name, p.phone, d.amount::float8 AS amount, d.created_at AS given_at,
+      `SELECT p.id AS person_id, COALESCE(NULLIF(d.given_name, ''), p.name) AS name, p.phone, d.amount::float8 AS amount, d.created_at AS given_at,
               d.utm_source, d.utm_medium, d.source_page AS page,
+              COALESCE(h.gifts, 0) AS gifts, COALESCE(h.total, 0)::float8 AS total_given, h.first_at AS first_given_at,
               EXISTS (SELECT 1 FROM wa_conversations c JOIN wa_messages m ON m.conversation_id = c.id
                        WHERE c.phone = right(regexp_replace(p.phone, '\\D', '', 'g'), 10)
                          AND m.campaign_run = $4 AND m.direction = 'outbound') AS was_sent
          FROM live_donations d LEFT JOIN live_people p ON p.id = d.person_id
+         LEFT JOIN LATERAL (
+           SELECT COUNT(*)::int AS gifts, SUM(x.amount) AS total, MIN(x.created_at) AS first_at
+             FROM live_donations x WHERE x.person_id = d.person_id AND x.amount > 0
+         ) h ON d.person_id IS NOT NULL
         WHERE ${LINK_DONATION}
         ORDER BY d.created_at DESC ${limit ? `LIMIT ${Number(limit)}` : ''}`,
       [link.tag, link.from, link.until, run.run]
@@ -355,9 +366,9 @@ export async function linkCsv(campaignId: string): Promise<string | null> {
   const r = await linkDonations(campaignId, null);
   if (!r) return null;
   const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [['Name', 'Phone', 'Amount (Rs)', 'Given at', 'utm_source', 'utm_medium', 'Page', 'Was sent the campaign'].map(q).join(',')];
+  const lines = [['Name', 'Phone', 'Amount (Rs)', 'Given at', 'utm_source', 'utm_medium', 'Page', 'Was sent the campaign', 'Times given (all time)', 'Total given (Rs, all time)', 'First gift'].map(q).join(',')];
   for (const d of r.rows) {
-    lines.push([d.name ?? '', d.phone ?? '', d.amount, new Date(d.given_at).toISOString(), d.utm_source ?? '', d.utm_medium ?? '', d.page ?? '', d.was_sent ? 'Yes' : 'No'].map(q).join(','));
+    lines.push([d.name ?? '', d.phone ?? '', d.amount, new Date(d.given_at).toISOString(), d.utm_source ?? '', d.utm_medium ?? '', d.page ?? '', d.was_sent ? 'Yes' : 'No', d.gifts, d.total_given, d.first_given_at ? new Date(d.first_given_at).toISOString().slice(0, 10) : ''].map(q).join(','));
   }
   return '﻿' + lines.join('\n');
 }
