@@ -11,7 +11,10 @@ import pool from '../db/pool';
 import { authenticate, authorize } from '../middleware/auth';
 import { deleteObject } from '../services/storage';
 import { addClient, publish } from '../services/waEvents';
-import { campaignPeople, CAMPAIGN_ID_RE, listCampaigns } from '../services/waCampaigns';
+import {
+  campaignCsv, campaignPeople, campaignSummary, CAMPAIGN_ID_RE, checkIn, cleanupNumbers, gateCounts, gateList, listCampaigns,
+  TABS, undoCheckIn, type Tab,
+} from '../services/waCampaigns';
 import { searchContacts, syncContacts, syncStatus } from '../services/whatsappContacts';
 import { importHistory, importStatus } from '../services/waHistoryImport';
 import { buildDonorProfile, findDonorPerson } from '../services/donorProfile';
@@ -346,7 +349,7 @@ router.get('/brick-template', async (_req, res) => {
   }
 });
 
-/* Campaigns from the WhatsApp CRM: who was sent each one, and who answered Yes or No (services/waCampaigns.ts). */
+/* Campaigns from the WhatsApp CRM: each run's delivery, answers, giving and check-ins (services/waCampaigns.ts). */
 router.get('/campaigns', async (_req, res) => {
   try {
     res.json({ campaigns: await listCampaigns() });
@@ -356,16 +359,119 @@ router.get('/campaigns', async (_req, res) => {
   }
 });
 
-router.get('/campaigns/:id', async (req, res) => {
-  const id = String(req.params.id);
-  if (!CAMPAIGN_ID_RE.test(id)) return res.status(404).json({ error: 'Campaign not found' });
+/** Numbers to take out of the WhatsApp CRM (not on WhatsApp, or stopped marketing), as CSV. Before /:id. */
+router.get('/campaigns/cleanup.csv', async (_req, res) => {
   try {
-    const r = await campaignPeople(id);
-    if (!r.campaign) return res.status(404).json({ error: 'Campaign not found' });
-    res.json(r);
+    const rows = await cleanupNumbers();
+    const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const why: Record<string, string> = { not_on_whatsapp: 'Not on WhatsApp', opted_out: 'Stopped marketing messages' };
+    const lines = [['Name', 'Phone', 'Reason', 'Last failed'].map(q).join(',')];
+    for (const r of rows) lines.push([r.name ?? '', r.phone, why[r.reason] ?? r.reason, new Date(r.failed_at).toISOString().slice(0, 10)].map(q).join(','));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.send('\ufeff' + lines.join('\n'));
+  } catch (e) {
+    console.error('waChat.campaigns cleanup error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not make the list.' });
+  }
+});
+
+router.get('/campaigns/cleanup', async (_req, res) => {
+  try {
+    const rows = await cleanupNumbers();
+    res.json({
+      total: rows.length,
+      not_on_whatsapp: rows.filter((r) => r.reason === 'not_on_whatsapp').length,
+      opted_out: rows.filter((r) => r.reason === 'opted_out').length,
+    });
+  } catch (e) {
+    console.error('waChat.campaigns cleanup error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not count the numbers.' });
+  }
+});
+
+const campaignId = (req: Request) => {
+  const id = String(req.params.id);
+  return CAMPAIGN_ID_RE.test(id) ? id : null;
+};
+const tabOf = (v: unknown): Tab => ((TABS as readonly string[]).includes(String(v)) ? (String(v) as Tab) : 'all');
+
+router.get('/campaigns/:id', async (req, res) => {
+  const id = campaignId(req);
+  if (!id) return res.status(404).json({ error: 'Campaign not found' });
+  try {
+    const campaign = await campaignSummary(id);
+    if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
+    res.json({ campaign });
   } catch (e) {
     console.error('waChat.campaign error:', (e as Error).message);
     res.status(500).json({ error: 'Could not load the campaign.' });
+  }
+});
+
+/** One tab of a campaign's people, first PAGE_MAX rows, with an optional search (?tab=&q=). */
+router.get('/campaigns/:id/people', async (req, res) => {
+  const id = campaignId(req);
+  if (!id) return res.status(404).json({ error: 'Campaign not found' });
+  try {
+    const r = await campaignPeople(id, tabOf(req.query.tab), String(req.query.q ?? '').slice(0, 60));
+    if (!r) return res.status(404).json({ error: 'Campaign not found' });
+    res.json(r);
+  } catch (e) {
+    console.error('waChat.campaign people error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not load the list.' });
+  }
+});
+
+/** One tab as a CSV file, everyone in it. */
+router.get('/campaigns/:id/export', async (req, res) => {
+  const id = campaignId(req);
+  if (!id) return res.status(404).json({ error: 'Campaign not found' });
+  try {
+    const csv = await campaignCsv(id, tabOf(req.query.tab));
+    if (csv === null) return res.status(404).json({ error: 'Campaign not found' });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.send(csv);
+  } catch (e) {
+    console.error('waChat.campaign export error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not export the list.' });
+  }
+});
+
+/** The gate screen: who said Yes and has not come yet, or a search across everyone (?q=). */
+router.get('/campaigns/:id/gate', async (req, res) => {
+  const id = campaignId(req);
+  if (!id) return res.status(404).json({ error: 'Campaign not found' });
+  try {
+    const [list, counts] = await Promise.all([gateList(id, String(req.query.q ?? '').slice(0, 60)), gateCounts(id)]);
+    if (!list || !counts) return res.status(404).json({ error: 'Campaign not found' });
+    res.json({ rows: list.rows, counts });
+  } catch (e) {
+    console.error('waChat.campaign gate error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not load the gate list.' });
+  }
+});
+
+router.post('/campaigns/:id/checkin', async (req, res) => {
+  const id = campaignId(req);
+  if (!id) return res.status(404).json({ error: 'Campaign not found' });
+  try {
+    const r = await checkIn(id, { phone: req.body?.phone, name: req.body?.name }, req.user?.userId ?? null);
+    if (!r.ok) return res.status(r.status).json({ error: r.error });
+    res.json(r);
+  } catch (e) {
+    console.error('waChat.campaign checkin error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not check them in. Try again.' });
+  }
+});
+
+router.delete('/campaigns/:id/checkin/:phone', async (req, res) => {
+  const id = campaignId(req);
+  if (!id) return res.status(404).json({ error: 'Campaign not found' });
+  try {
+    res.json({ removed: await undoCheckIn(id, String(req.params.phone)) });
+  } catch (e) {
+    console.error('waChat.campaign undo checkin error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not undo. Try again.' });
   }
 });
 

@@ -959,10 +959,10 @@ export function Pagination({
 /* ------------------------------------------------------------------ inputs */
 
 export const inputClass =
-  "w-full h-11 px-3.5 text-[0.9375rem] border border-transparent rounded-xl bg-neutral-100 text-ink placeholder:text-ink-faint transition-[border-color,box-shadow,background-color] hover:bg-neutral-200/60 focus:outline-none focus:bg-surface focus:border-brand-600 focus:ring-4 focus:ring-accent/15 disabled:bg-sunken disabled:text-ink-faint";
+  "w-full h-11 px-3.5 text-[0.9375rem] border border-line rounded-xl bg-surface text-ink shadow-[0_1px_1px_rgba(0,0,0,0.03)] placeholder:text-ink-faint transition-[border-color,box-shadow,background-color] hover:border-neutral-400 focus:outline-none focus:bg-surface focus:border-brand-600 focus:ring-4 focus:ring-accent/15 disabled:bg-sunken disabled:text-ink-faint";
 
 export const textareaClass =
-  "w-full px-3.5 py-2.5 text-[0.9375rem] border border-transparent rounded-xl bg-neutral-100 text-ink placeholder:text-ink-faint transition-[border-color,box-shadow,background-color] hover:bg-neutral-200/60 focus:outline-none focus:bg-surface focus:border-brand-600 focus:ring-4 focus:ring-accent/15";
+  "w-full px-3.5 py-2.5 text-[0.9375rem] border border-line rounded-xl bg-surface text-ink shadow-[0_1px_1px_rgba(0,0,0,0.03)] placeholder:text-ink-faint transition-[border-color,box-shadow,background-color] hover:border-neutral-400 focus:outline-none focus:bg-surface focus:border-brand-600 focus:ring-4 focus:ring-accent/15";
 
 export function Input({
   className = "",
@@ -1527,8 +1527,8 @@ export function Select({
         onClick={() => setOpen((v) => !v)}
         onKeyDown={onKeyDown}
         className={`flex h-11 w-full items-center justify-between gap-2 rounded-xl border px-3.5 text-left text-[0.9375rem] transition-[border-color,box-shadow,background-color]
-          ${disabled ? "cursor-not-allowed bg-sunken opacity-60" : "cursor-pointer hover:bg-neutral-200/60"}
-          ${open ? "border-brand-600 bg-surface ring-4 ring-accent/15" : "border-transparent bg-neutral-100"}`}
+          ${disabled ? "cursor-not-allowed bg-sunken opacity-60" : "cursor-pointer hover:border-neutral-400"}
+          ${open ? "border-brand-600 bg-surface ring-4 ring-accent/15" : "border-line bg-surface shadow-[0_1px_1px_rgba(0,0,0,0.03)]"}`}
       >
         <span className={`truncate ${selected ? "text-ink" : "text-ink-faint"}`}>
           {selected?.label ?? placeholder}

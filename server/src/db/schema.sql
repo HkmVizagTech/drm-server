@@ -3597,3 +3597,30 @@ ALTER TABLE branches ADD COLUMN IF NOT EXISTS temple_lng DOUBLE PRECISION;
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS temple_radius_m INTEGER NOT NULL DEFAULT 150;
 ALTER TABLE devotee_visits ADD COLUMN IF NOT EXISTS auto BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE devotee_visits ADD COLUMN IF NOT EXISTS no_return BOOLEAN NOT NULL DEFAULT FALSE;
+
+/* WhatsApp campaigns (services/waCampaigns.ts). A campaign run is read by campaign_id, and answers are found from
+   donors' replies back to the campaign message before them - these keep both an index walk as campaigns grow. */
+CREATE INDEX IF NOT EXISTS idx_wa_msg_campaign ON wa_messages (campaign_id) WHERE campaign_id IS NOT NULL;
+/* The run a campaign message belongs to: the WhatsApp CRM sends a big list in parts ("Ekadashi (Part 3/24)"), and
+   the parts of one run share the name without "(Part n/m)" - or the campaign id when there is no name. Stored, so
+   reading a run is an index lookup rather than a pattern match over every campaign message. */
+ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS campaign_run VARCHAR(200) GENERATED ALWAYS AS (
+  CASE WHEN campaign_id IS NULL THEN NULL
+       ELSE COALESCE(NULLIF(regexp_replace(campaign_name, '\s*\(Part \d+/\d+\)\s*$', ''), ''), campaign_id) END
+) STORED;
+CREATE INDEX IF NOT EXISTS idx_wa_msg_campaign_run ON wa_messages (campaign_run, created_at) WHERE campaign_run IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_wa_msg_inbound_at ON wa_messages (created_at) WHERE direction = 'inbound';
+
+/* Who came to the temple for an invitation campaign, marked at the gate. `run` is the campaign run's name without
+   "(Part n/m)" (or its id when it has none), so all the parts of one run share one check-in list. A walk-in is
+   anyone who had not said Yes. One row per number per run: a second tap is a no-op. */
+CREATE TABLE IF NOT EXISTS wa_campaign_checkins (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  run VARCHAR(200) NOT NULL,
+  phone VARCHAR(10) NOT NULL,
+  name VARCHAR(200),
+  walk_in BOOLEAN NOT NULL DEFAULT FALSE,
+  checked_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (run, phone)
+);
