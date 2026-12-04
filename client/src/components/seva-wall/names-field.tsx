@@ -1,7 +1,7 @@
 "use client";
 
 // The names to print on bricks. One brick is Rs 1,500, so the amount decides how many names a record can carry:
-// Rs 3,000 allows two, and the "Add another name" button is enabled only while the amount allows one more.
+// Rs 3,000 allows two, and the "Add another brick" button is enabled only while the amount allows one more.
 
 import { Button, Field, Input } from "@/components/ui";
 
@@ -60,12 +60,12 @@ export function NamesField({
       })}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="secondary" icon="plus" disabled={!canAdd} onClick={() => onChange([...names, ""])}>
-          Add another name
+          Add another brick
         </Button>
         <p className="text-xs text-ink-muted">
           {amount >= BRICK_AMOUNT
             ? `${rupees(amount)} is for ${allowed} brick${allowed > 1 ? "s" : ""}: ${names.length} name${names.length > 1 ? "s" : ""} added${canAdd ? "" : allowed > 1 ? ", the most this amount allows" : ""}.`
-            : `${rupees(BRICK_AMOUNT)} is one brick. Enter ${rupees(BRICK_AMOUNT * 2)} or more to add a second name.`}
+            : `${rupees(BRICK_AMOUNT)} is one brick. Enter ${rupees(BRICK_AMOUNT * 2)} or more to add a second brick.`}
         </p>
       </div>
     </div>
