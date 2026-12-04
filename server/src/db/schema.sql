@@ -3673,3 +3673,39 @@ ON CONFLICT (slug) DO NOTHING;
 -- The ordinary call result (crm_dispositions) a donor care call was logged with: donor care calls are logged exactly
 -- like calling-screen calls (routes/donorCare.ts), and this keeps which one the caller chose.
 ALTER TABLE donor_care_calls ADD COLUMN IF NOT EXISTS disposition VARCHAR(30);
+
+/* Bulk WhatsApp sends made from DRM (services/waBulkSend.ts): one approved template to a list of numbers. Every
+   message sent is also kept as a campaign message (campaign_id 'drm-...'), so the send shows on WhatsApp campaigns
+   with its ticks, failures and Yes / No answers like any other campaign. The list is kept here so a send survives a
+   restart: the sender picks up the numbers still 'pending'. */
+CREATE TABLE IF NOT EXISTS wa_bulk_sends (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  campaign_id VARCHAR(40) NOT NULL UNIQUE,
+  name VARCHAR(200) NOT NULL,
+  template_name VARCHAR(120) NOT NULL,
+  language VARCHAR(20) NOT NULL DEFAULT 'en',
+  template_body TEXT,
+  header_kind VARCHAR(10),
+  media_key TEXT,
+  media_mime VARCHAR(100),
+  media_filename VARCHAR(200),
+  status VARCHAR(12) NOT NULL DEFAULT 'ready',   -- ready, sending, paused, done, cancelled
+  note TEXT,                                     -- why it stopped by itself, shown on the screen
+  created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  started_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS wa_bulk_recipients (
+  id BIGSERIAL PRIMARY KEY,
+  send_id UUID NOT NULL REFERENCES wa_bulk_sends(id) ON DELETE CASCADE,
+  phone VARCHAR(15) NOT NULL,
+  name VARCHAR(200),
+  params JSONB NOT NULL DEFAULT '[]',
+  status VARCHAR(10) NOT NULL DEFAULT 'pending', -- pending, sent, failed
+  error TEXT,
+  wamid VARCHAR(200),
+  sent_at TIMESTAMPTZ,
+  UNIQUE (send_id, phone)
+);
+CREATE INDEX IF NOT EXISTS idx_wa_bulk_recipients_pending ON wa_bulk_recipients (send_id, id) WHERE status = 'pending';

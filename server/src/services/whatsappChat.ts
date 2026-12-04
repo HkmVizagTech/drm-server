@@ -742,6 +742,8 @@ export interface CampaignInfo {
   id: string;
   name: string;
   template: string;
+  /** The picture/file in the template's header, kept with every message (a send made from DRM knows it). */
+  media?: { key: string; mime: string } | null;
 }
 
 /** One message the campaign sent. `body` is the finished wording when the sender knows it. */
@@ -804,15 +806,17 @@ export async function recordCampaignSends(campaign: CampaignInfo, sends: Campaig
     [convIds]
   );
 
-  const COLS = 10;
+  const COLS = 12;
   const values: unknown[] = [];
+  const mediaKey = campaign.media?.key ?? null;
+  const mediaMime = campaign.media?.mime ?? null;
   const tuples = rows.map((r, i) => {
     const o = i * COLS;
-    values.push(r.conv, r.body, template, r.wamid, r.status, r.at, r.at, r.legacy, cid, cname);
-    return `($${o + 1}, 'outbound', 'template', $${o + 2}, $${o + 3}, $${o + 4}, $${o + 5}, $${o + 6}, $${o + 7}, $${o + 8}, $${o + 9}, $${o + 10})`;
+    values.push(r.conv, r.body, template, r.wamid, r.status, r.at, r.at, r.legacy, cid, cname, mediaKey, mediaMime);
+    return `($${o + 1}, 'outbound', 'template', $${o + 2}, $${o + 3}, $${o + 4}, $${o + 5}, $${o + 6}, $${o + 7}, $${o + 8}, $${o + 9}, $${o + 10}, $${o + 11}, $${o + 12})`;
   });
   const ins = await pool.query(
-    `INSERT INTO wa_messages (conversation_id, direction, msg_type, body, template_name, wamid, status, created_at, status_at, legacy_id, campaign_id, campaign_name)
+    `INSERT INTO wa_messages (conversation_id, direction, msg_type, body, template_name, wamid, status, created_at, status_at, legacy_id, campaign_id, campaign_name, media_key, media_mime)
      VALUES ${tuples.join(', ')}
      ON CONFLICT DO NOTHING`,
     values

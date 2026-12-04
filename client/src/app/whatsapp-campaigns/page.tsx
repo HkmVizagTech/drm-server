@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api";
 import { currency, dateTime, istToday, number } from "@/lib/format";
-import { Alert, Button, Card, EmptyState, PageHeader, Skeleton, TableShell, Tbody, Td, Th, Thead } from "@/components/ui";
+import { Alert, Button, buttonPrimary, Card, EmptyState, PageHeader, Skeleton, TableShell, Tbody, Td, Th, Thead } from "@/components/ui";
 import { accepted, type CampaignSummary, downloadCsv, hasAnswers, pct } from "@/components/whatsapp/campaigns";
 
 function Cleanup() {
@@ -62,11 +62,15 @@ export default function WhatsAppCampaignsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="WhatsApp" title="WhatsApp campaigns" />
+      <PageHeader
+        eyebrow="WhatsApp"
+        title="WhatsApp campaigns"
+        actions={<Link href="/whatsapp-campaigns/send" className={buttonPrimary}>Bulk send</Link>}
+      />
       {error && <Alert tone="danger">{error}</Alert>}
       {!list && !error && <Skeleton className="h-40" />}
       {list && list.length === 0 && (
-        <Card><EmptyState icon="message" title="No campaigns yet" message="Campaigns sent from the WhatsApp CRM appear here." /></Card>
+        <Card><EmptyState icon="message" title="No campaigns yet" message="Campaigns sent from DRM (Bulk send) or the WhatsApp CRM appear here." /></Card>
       )}
       {list && list.length > 0 && (
         <>

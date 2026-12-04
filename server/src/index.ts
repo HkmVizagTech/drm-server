@@ -62,6 +62,8 @@ import notificationsRoutes from './routes/notifications';
 import waThanksRoutes from './routes/waThanks';
 import waChatRoutes, { webhookRouter as waChatWebhook } from './routes/waChat';
 import donorCareRoutes from './routes/donorCare';
+import waBulkRoutes from './routes/waBulk';
+import { resumeBulkSends } from './services/waBulkSend';
 import phoneAppRoutes from './routes/phoneApp';
 import unmatchedCallsRoutes from './routes/unmatchedCalls';
 import phoneDialerRoutes from './routes/phoneDialer';
@@ -308,6 +310,7 @@ app.use('/api/wa-chat-webhook', waChatWebhook);
 app.use('/api/wa-chat', waChatRoutes);
 // Donor care: donors worth a personal call (Meta held the campaign back, or they stopped giving). Admins and callers.
 app.use('/api/donor-care', donorCareRoutes);
+app.use('/api/wa-bulk', waBulkRoutes);
 // The Android app: calls and recordings from callers' phones.
 app.use('/api/app', phoneAppRoutes);
 app.use('/api/unmatched-calls', unmatchedCallsRoutes);
@@ -432,6 +435,8 @@ async function start(): Promise<void> {
   schedulePhoneCallLinks();
   scheduleSubscriptionRefresh();
   scheduleDevoteeReminders();
+  // A bulk WhatsApp send that was going when the server stopped carries on where it left off.
+  resumeBulkSends().catch((e) => console.error('[wa-bulk] resume failed:', (e as Error).message));
 
   // Bind explicitly to 0.0.0.0 - Railway's proxy connects to the container over
   // its own network interface, not loopback, so binding to the default host can
