@@ -39,7 +39,7 @@ async function main() {
   const A = await p('Asha', '9000000011'), B = await p('Bala', '9000000012'), C = await p('Chitra', '9000000013');
   const D = await p('Dev', '+91 90000 00014'), E = await p('Esha', '9000000015'), F = await p('Fani', '9000000016');
   const give = (who: string, amount: number, daysAgo: number) =>
-    pool.query(`INSERT INTO donations (person_id, amount, type, purpose, payment_mode, source, source_site, source_page, created_at) VALUES ($1, $2, 'one-time', 'general', 'upi', 'website', $4, $5, NOW() - make_interval(days => $3))`, [who, amount, daysAgo, who === A ? 'annadan' : 'hkmv', who === A ? '/' : 'Donations/']);
+    pool.query(`INSERT INTO donations (person_id, amount, type, purpose, payment_mode, source, source_site, source_page, created_at) VALUES ($1, $2, 'one-time', 'general', 'upi', 'website', $4, $5, NOW() - make_interval(days => $3))`, [who, amount, daysAgo, who === A ? 'annadan' : 'hkmv', who === A ? '/' : 'Ekadashi/']);
   await give(A, 1000, 150); await give(A, 2000, 100);
   await give(B, 500, 100);
   await give(C, 300, 70); await give(C, 300, 40); await give(C, 300, 10);
@@ -164,12 +164,21 @@ async function main() {
   console.log('\n--- where the last gift came from ---');
   r = await call('GET', '/api/donor-care/stopped?tab=to_call', undefined, admin);
   const dev = r.body.rows.find((x: any) => x.name === 'Dev');
-  check('the last gift\'s site and page, the page in one spelling', dev?.last_site === 'hkmv' && dev?.last_page === '/donations', dev);
-  check('the filter options cover the list', r.body.sources.some((x: any) => x.site === 'annadan' && x.page === null) && r.body.sources.some((x: any) => x.site === 'hkmv' && x.page === '/donations'), r.body.sources);
+  check('the last gift\'s site and page, the page in one spelling', dev?.last_site === 'hkmv' && dev?.last_page === '/ekadashi', dev);
+  check('the filter options cover the list', r.body.sources.some((x: any) => x.site === 'annadan' && x.page === null) && r.body.sources.some((x: any) => x.site === 'hkmv' && x.page === '/ekadashi'), r.body.sources);
   r = await call('GET', '/api/donor-care/stopped?tab=done&site=annadan', undefined, admin);
   check('site filter: only Asha (annadan), and the counts follow it', r.body.rows.length === 1 && r.body.rows[0].name === 'Asha' && r.body.counts.to_call === 0, r.body);
-  r = await call('GET', '/api/donor-care/stopped?site=hkmv&page=%2Fdonations', undefined, admin);
+  r = await call('GET', '/api/donor-care/stopped?site=hkmv&page=%2Fekadashi', undefined, admin);
   check('page filter: only Dev', r.body.rows.length === 1 && r.body.rows[0].name === 'Dev', r.body.rows);
+  // Two more who stopped, whose last gift came through the /donations pages: left out of Donor care.
+  const J = await p('Janaki', '9000000020'), K = await p('Kamal', '9000000021');
+  for (const [who, page] of [[J, '/Donations/'], [K, 'donations/janmashtami2']] as const) {
+    await pool.query(`INSERT INTO donations (person_id, amount, type, purpose, payment_mode, source, source_site, source_page, created_at) VALUES ($1, 400, 'one-time', 'general', 'upi', 'website', 'hkmv', $2, NOW() - INTERVAL '150 days'), ($1, 400, 'one-time', 'general', 'upi', 'website', 'hkmv', $2, NOW() - INTERVAL '100 days')`, [who, page]);
+  }
+  r = await call('GET', '/api/donor-care/stopped', undefined, admin);
+  check('donors from /donations and /donations/* are not listed', !r.body.rows.some((x: any) => x.name === 'Janaki' || x.name === 'Kamal') && !r.body.sources.some((x: any) => /^\/donations/.test(x.page ?? '')), r.body);
+  r = await call('GET', '/api/donor-care/summary', undefined, admin);
+  check('nor counted on the cards', r.body.lists.stopped.to_call === 1, r.body.lists);
   r = await call('GET', "/api/donor-care/stopped?site=x'%3B--", undefined, admin);
   check('a bad site is ignored, not run', r.status === 200, r);
 
