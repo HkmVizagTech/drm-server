@@ -92,7 +92,7 @@ export default function GatePage() {
 
       <div className="grid grid-cols-3 gap-2">
         <Counter label="Came" value={counts?.came} tone="good" />
-        <Counter label="Said yes, not here" value={counts ? Math.max(0, counts.coming - counts.came_said_yes) : undefined} />
+        <Counter label="Said yes, not arrived yet" value={counts ? Math.max(0, counts.coming - counts.came_said_yes) : undefined} />
         <Counter label="Walk-ins" value={counts?.walk_ins} />
       </div>
 
@@ -132,7 +132,7 @@ export default function GatePage() {
       )}
 
       <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
-        {q.trim() ? "Matches" : "Said yes - not here yet, then latest arrivals"}
+        {q.trim() ? "Matches" : "Said yes, not arrived yet - then latest arrivals"}
       </p>
 
       {!rows ? (

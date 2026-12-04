@@ -39,8 +39,9 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       components: JSON.stringify([{ type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Hare Krishna {{1}}, see you on {{2}} December.' }]),
     }] }));
   }
-  const form = init?.body as FormData;
-  sentTo.push(String(form.get('phone')));
+  // The picture goes either as an upload (form) or as a public link (JSON), depending on the storage.
+  const phone = init?.body instanceof FormData ? init.body.get('phone') : JSON.parse(String(init?.body ?? '{}')).phone;
+  sentTo.push(String(phone));
   if (failAll) return new Response(JSON.stringify({ status: 'error', message: 'Template paused (132015)' }));
   return new Response(JSON.stringify({ status: 'success', message_id: sentTo.length, message_wamid: `wamid.T${sentTo.length}` }));
 }) as typeof fetch;

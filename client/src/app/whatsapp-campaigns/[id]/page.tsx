@@ -87,11 +87,11 @@ export default function CampaignPage() {
   const tabs: { key: Tab; label: string; count: number }[] = [
     ...(invitation
       ? [
-          { key: "yes" as Tab, label: "Coming", count: c.yes },
+          { key: "yes" as Tab, label: "Said yes", count: c.yes },
           { key: "came" as Tab, label: "Came", count: c.came_said_yes ?? 0 },
-          { key: "yes_not_came" as Tab, label: "Said yes, not come", count: Math.max(0, c.yes - (c.came_said_yes ?? 0)) },
+          { key: "yes_not_came" as Tab, label: "Said yes, not arrived yet", count: Math.max(0, c.yes - (c.came_said_yes ?? 0)) },
           { key: "walk_in" as Tab, label: "Walk-ins", count: c.walk_ins ?? 0 },
-          { key: "no" as Tab, label: "Not coming", count: c.no },
+          { key: "no" as Tab, label: "Said no", count: c.no },
         ]
       : []),
     { key: "all", label: "Everyone", count: c.sent },
@@ -144,9 +144,9 @@ export default function CampaignPage() {
 
       {invitation && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatTile label="Coming" value={number(c.yes)} accent="good" />
+          <StatTile label="Said yes" value={number(c.yes)} accent="good" />
           <StatTile label="Came" value={number(c.came ?? 0)} sub={`${number(c.came_said_yes ?? 0)} said yes · ${number(c.walk_ins ?? 0)} walk-ins`} accent="good" />
-          <StatTile label="Not coming" value={number(c.no)} />
+          <StatTile label="Said no" value={number(c.no)} />
           <StatTile label="No reply" value={number(c.no_reply)} />
         </div>
       )}

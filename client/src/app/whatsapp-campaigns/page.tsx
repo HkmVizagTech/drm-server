@@ -84,7 +84,7 @@ export default function WhatsAppCampaignsPage() {
                 <Th align="right">Read</Th>
                 <Th align="right">Failed</Th>
                 <Th align="right">Donations (UTM)</Th>
-                {answers && <Th align="right">Coming</Th>}
+                {answers && <Th align="right">Said yes</Th>}
               </Thead>
               <Tbody>
                 {list.map((c) => (
@@ -126,7 +126,7 @@ export default function WhatsAppCampaignsPage() {
                         {hasAnswers(c) ? (
                           <>
                             <span className="font-semibold tabular-nums text-good">{number(c.yes)}</span>
-                            <div className="text-xs text-ink-muted">{number(c.no)} not coming</div>
+                            <div className="text-xs text-ink-muted">{number(c.no)} said no</div>
                           </>
                         ) : "-"}
                       </Td>

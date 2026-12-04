@@ -8,13 +8,15 @@
 //
 // HOW IT SENDS
 // The list is kept in wa_bulk_recipients, so a send survives a restart or a deploy: whatever is still 'pending'
-// is sent when the server comes back (resumeBulkSends). A few messages go at a time (WA_BULK_CONCURRENCY, 4).
+// is sent when the server comes back (resumeBulkSends). Several messages go at a time (WA_BULK_CONCURRENCY, 10),
+// and the header picture goes as a public link when storage has one, so nothing is uploaded per message.
 // Numbers that asked to stop WhatsApp messages, or are marked do-not-call, are left off when the list is made.
 // When the last 25 messages all fail, the send pauses itself with the reason - a template Meta paused or a
 // spending limit would otherwise burn through the whole list.
 
 import { randomUUID } from 'crypto';
 import pool from '../db/pool';
+import * as storage from './storage';
 import {
   chatTemplates,
   isValidKey,
@@ -32,7 +34,7 @@ import {
 export const BULK_MAX = 20000;
 const BATCH = 40;
 const STOP_AFTER_FAILS = 25;
-const concurrency = () => Math.min(10, Math.max(1, Number(process.env.WA_BULK_CONCURRENCY) || 4));
+const concurrency = () => Math.min(20, Math.max(1, Number(process.env.WA_BULK_CONCURRENCY) || 10));
 
 export interface BulkRecipientInput { phone: string; name?: string | null; params?: string[] }
 export interface BulkFile { bytes: Buffer; mime: string; filename: string }
@@ -194,12 +196,26 @@ async function mediaOf(s: SendRow): Promise<BulkFile | null> {
   return { bytes, mime: s.media_mime ?? 'image/jpeg', filename: s.media_filename ?? 'header.jpg' };
 }
 
+/** The header file's public link, when storage gives one: WhatsApp then fetches it once and nothing is uploaded
+ *  per message (several times faster than sending the file with every message). */
+function headerLink(s: SendRow): { kind: 'image' | 'video' | 'document'; link: string; filename?: string } | null {
+  if (!s.media_key || s.media_key.startsWith('db:')) return null;
+  const link = storage.publicUrl(s.media_key);
+  if (!link) return null;
+  const mime = s.media_mime ?? '';
+  const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : 'document';
+  return { kind, link, filename: s.media_filename ?? undefined };
+}
+
 async function sendOne(s: SendRow, file: BulkFile | null, phoneKeyValue: string, params: string[]) {
   const p = providerFor();
   if (!p.configured()) return { ok: false as const, detail: 'WhatsApp is not set up (FLAXXA_TOKEN).' };
-  const r = file
-    ? await p.sendTemplateWithMedia(toWaNumber(phoneKeyValue), s.template_name, s.language, params, file)
-    : await p.sendTemplate(toWaNumber(phoneKeyValue), s.template_name, s.language, params);
+  const link = file ? headerLink(s) : null;
+  const r = link
+    ? await p.sendTemplateWithLink(toWaNumber(phoneKeyValue), s.template_name, s.language, params, link)
+    : file
+      ? await p.sendTemplateWithMedia(toWaNumber(phoneKeyValue), s.template_name, s.language, params, file)
+      : await p.sendTemplate(toWaNumber(phoneKeyValue), s.template_name, s.language, params);
   return r.ok ? { ok: true as const, wamid: r.wamid ?? null } : { ok: false as const, detail: r.detail };
 }
 

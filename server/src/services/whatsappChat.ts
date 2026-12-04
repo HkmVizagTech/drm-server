@@ -200,6 +200,9 @@ export interface WaProvider {
   sendTemplate(to: string, name: string, language: string, params: string[]): Promise<SendResult>;
   /** A template whose header is a picture/video/document, sent with that file. */
   sendTemplateWithMedia(to: string, name: string, language: string, params: string[], file: { bytes: Buffer; mime: string; filename: string }): Promise<SendResult>;
+  /** The same, with the header file given as a public link WhatsApp fetches itself - no upload per message, so a
+   *  bulk send goes several times faster. */
+  sendTemplateWithLink(to: string, name: string, language: string, params: string[], header: { kind: 'image' | 'video' | 'document'; link: string; filename?: string }): Promise<SendResult>;
   listTemplates(): Promise<TemplateInfo[]>;
   /** An error the provider recorded after accepting the message, or null if none (yet). */
   messageError(providerMsgId: string): Promise<string | null>;
@@ -270,6 +273,26 @@ export const flaxxaProvider: WaProvider = {
           components: params.length ? [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }] : [],
         }),
         signal: AbortSignal.timeout(20000),
+      });
+      return flaxxaResult(res, (await res.json().catch(() => ({}))) as Record<string, unknown>);
+    } catch (e) {
+      return { ok: false, reason: 'failed', detail: (e as Error).message };
+    }
+  },
+
+  async sendTemplateWithLink(to, name, language, params, header) {
+    const token = process.env.FLAXXA_TOKEN;
+    if (!token) return { ok: false, reason: 'not_configured', detail: 'FLAXXA_TOKEN is not set' };
+    try {
+      const media: Record<string, string> = { link: header.link };
+      if (header.kind === 'document' && header.filename) media.filename = header.filename;
+      const components: unknown[] = [{ type: 'header', parameters: [{ type: header.kind, [header.kind]: media }] }];
+      if (params.length) components.push({ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) });
+      const res = await fetch(`${FLAXXA}/sendtemplatemessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, phone: to, template_name: name, template_language: language || 'en', components }),
+        signal: AbortSignal.timeout(30000),
       });
       return flaxxaResult(res, (await res.json().catch(() => ({}))) as Record<string, unknown>);
     } catch (e) {
