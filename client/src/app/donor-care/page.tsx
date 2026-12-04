@@ -7,15 +7,17 @@
 //   Gave once        gave in one month only, 30 to 90 days ago: the second gift is the one that makes a donor.
 //
 // One flow for the caller: pick a list, open the first donor, and the call screen tells them who this is, why
-// we are calling, what they gave and what to say. Call, choose how it went, "Save and next" - the next donor opens.
-// "No answer" is one tap. While someone is on a call, the others see "Being called by ..." on that donor.
-// A saved call goes into the ordinary call log, so it counts in Team activity; it changes nothing else.
+// we are calling, what they gave and what to say. The result is the calling screen's own outcome panel - the
+// same call results, callback dates, promises, "Donated now" amount, Send link and Send QR - and the call is
+// logged exactly as everywhere else: a callback lands on Follow-ups on its day, a promise rings the reminder bell,
+// and it counts in Team activity. After saving, the next donor opens by itself. "No answer" is one tap on the row.
+// While someone is on a call, the others see "Being called by ..." on that donor.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiClient } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { currency, currencyCompact, dateTime, istDayPlus, istToday, number, relativeDate, shortDate } from "@/lib/format";
+import { currency, currencyCompact, dateTime, istToday, number, relativeDate, shortDate } from "@/lib/format";
 import { formatPhone } from "@/lib/calling";
 import {
   Alert,
@@ -24,8 +26,6 @@ import {
   buttonClass,
   Card,
   EmptyState,
-  Field,
-  Input,
   Modal,
   PageHeader,
   SearchInput,
@@ -35,16 +35,20 @@ import {
   Tabs,
   Tbody,
   Td,
-  Textarea,
   Th,
   Thead,
 } from "@/components/ui";
 import { toast } from "@/components/toast";
 import { downloadCsv } from "@/components/whatsapp/campaigns";
+import { SourceCell, siteLabel } from "@/components/source";
+import { OutcomePanel, useCallForm, type CallForm } from "@/components/calling/outcome-panel";
+import { SendLink } from "@/components/send-link";
+import { SendQr } from "@/components/send-qr";
+import type { Disposition } from "@/lib/calling";
 
 type List = "held" | "stopped" | "gave_once";
 type Tab = "to_call" | "later" | "done";
-type Outcome = "will_give" | "gave" | "no_answer" | "call_later" | "not_interested" | "wrong_number";
+type Outcome = "will_give" | "gave" | "no_answer" | "call_later" | "not_interested" | "wrong_number" | "spoke";
 
 interface Row {
   person_id: string;
@@ -57,6 +61,8 @@ interface Row {
   last_at: string;
   last_amount: number;
   last_purpose: string | null;
+  last_site: string | null;
+  last_page: string | null;
   monthly: boolean;
   held_at: string | null;
   gave_since: boolean;
@@ -65,20 +71,23 @@ interface Row {
   follow_up_on: string | null;
   called_at: string | null;
   called_by_name: string | null;
+  disposition: string | null;
+  disposition_label: string | null;
   no_answers: number;
   tab: Tab;
   calling_by: string | null;
 }
 
 interface Counts { to_call: number; later: number; done: number; donors: number; given: number }
-interface ListData { counts: Record<Tab, number>; donors: number; given: number; rows: Row[]; total: number; run: string | null }
+interface Source { site: string | null; page: string | null; donors: number }
+interface ListData { counts: Record<Tab, number>; donors: number; given: number; rows: Row[]; total: number; run: string | null; sources: Source[] }
 interface HeldRun { run: string; sent_at: string; held: number }
 
 interface Brief {
   person: { id: string; name: string; phone: string; email: string | null };
   names: { name: string; is_primary: boolean; donation_count: number; donation_total: number }[];
-  donations: { at: string; amount: number; purpose: string | null; given_name: string | null; sevak_name: string | null; type: string }[];
-  calls: { at: string; list: string; context: string; outcome: Outcome; note: string | null; follow_up_on: string | null; by: string | null }[];
+  donations: { at: string; amount: number; purpose: string | null; given_name: string | null; sevak_name: string | null; type: string; site: string | null; page: string | null }[];
+  calls: { at: string; list: string; context: string; outcome: Outcome; result: string | null; note: string | null; follow_up_on: string | null; by: string | null }[];
   lead: { status: string; status_label: string | null; owner: string | null; next_follow_up_at: string | null } | null;
 }
 
@@ -89,6 +98,7 @@ const OUTCOMES: { key: Outcome; label: string; tone: "good" | "info" | "warn" | 
   { key: "no_answer", label: "No answer", tone: "warn", hint: "Did not pick up / busy" },
   { key: "not_interested", label: "Not interested", tone: "neutral", hint: "Does not want to give now" },
   { key: "wrong_number", label: "Wrong number", tone: "danger", hint: "Not this person's number" },
+  { key: "spoke", label: "Spoke", tone: "neutral", hint: "Spoke to them" },
 ];
 const outcomeOf = (k: Outcome | null) => OUTCOMES.find((o) => o.key === k);
 
@@ -150,13 +160,31 @@ export default function DonorCarePage() {
   const [run, setRun] = useState("");
   const [summary, setSummary] = useState<Record<List, Counts> | null>(null);
   const [q, setQ] = useState("");
+  // Where the donor's last gift came from: a site, and a page on it ("none" / "/" = not recorded).
+  const [site, setSite] = useState("");
+  const [page, setPage] = useState("");
   const [data, setData] = useState<ListData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  /** The call result being saved (its slug), so only that button spins. */
   const [saving, setSaving] = useState<string | null>(null);
   const [open, setOpen] = useState<Row | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [dispositions, setDispositions] = useState<Disposition[]>([]);
+  const [retryAfterDays, setRetryAfterDays] = useState(1);
   const seq = useRef(0);
+
+  // The calling screen's own call results: a donor care call is logged exactly like any other call.
+  useEffect(() => {
+    apiClient
+      .get<{ dispositions: Disposition[]; settings?: Record<string, unknown> }>("/api/crm/config")
+      .then((cfg) => {
+        setDispositions(cfg.dispositions);
+        const retry = Number(cfg.settings?.retry_after_days);
+        if (Number.isFinite(retry) && retry >= 1) setRetryAfterDays(retry);
+      })
+      .catch(() => toast.error("Could not load the call results", "Refresh to try again."));
+  }, []);
 
   useEffect(() => {
     apiClient
@@ -171,20 +199,26 @@ export default function DonorCarePage() {
 
   const loadSummary = useCallback(() => {
     if (runs === null) return;
+    const sp = new URLSearchParams();
+    if (run) sp.set("run", run);
+    if (site) sp.set("site", site);
+    if (page) sp.set("page", page);
     apiClient
-      .get<{ lists: Record<List, Counts> }>(`/api/donor-care/summary${run ? `?run=${encodeURIComponent(run)}` : ""}`)
+      .get<{ lists: Record<List, Counts> }>(`/api/donor-care/summary?${sp.toString()}`)
       .then((r) => setSummary(r.lists))
       .catch(() => undefined);
-  }, [run, runs]);
+  }, [run, runs, site, page]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
   const params = useCallback(
     (extra: Record<string, string> = {}) => {
       const sp = new URLSearchParams(extra);
       if (list === "held" && run) sp.set("run", run);
+      if (site) sp.set("site", site);
+      if (page) sp.set("page", page);
       return sp.toString();
     },
-    [list, run]
+    [list, run, site, page]
   );
 
   const load = useCallback(() => {
@@ -213,21 +247,31 @@ export default function DonorCarePage() {
     apiClient.post(`/api/donor-care/${list}/${r.person_id}/call-start`, {}).catch(() => undefined);
   };
 
-  /** Save a call; with `next`, open the next donor still to call. */
-  const save = async (row: Row, outcome: Outcome, note?: string, followUp?: string, next = false) => {
-    setSaving(row.person_id);
+  /** The next donor still to call after this one, skipping anyone another caller is on. */
+  const nextAfter = (row: Row): Row | null => {
+    const rows = data?.rows ?? [];
+    const at = rows.findIndex((x) => x.person_id === row.person_id);
+    return rows.slice(at + 1).find((x) => x.tab === "to_call" && !x.calling_by) ?? null;
+  };
+
+  /**
+   * Save a call, logged exactly as the calling screen logs one. Then the next donor opens - except after
+   * "Will pay by QR", where the QR still has to go.
+   */
+  const save = async (row: Row, d: Disposition, payload: Record<string, unknown> = {}, inbound = false, form?: CallForm) => {
+    setSaving(d.slug);
     try {
-      await apiClient.post(`/api/donor-care/${list}/${row.person_id}/call`, {
-        outcome,
-        note: note || undefined,
-        follow_up_on: followUp || undefined,
-        run: list === "held" ? runName : undefined,
-      });
-      toast.success(`${row.name}: ${outcomeOf(outcome)?.label ?? "saved"}`);
-      const rows = data?.rows ?? [];
-      const at = rows.findIndex((x) => x.person_id === row.person_id);
-      const following = next ? rows.slice(at + 1).find((x) => x.tab === "to_call" && !x.calling_by) ?? null : null;
-      setOpen(following);
+      const res = await apiClient.post<{ auto_closed?: boolean; unanswered_streak?: number | null; follow_up_on?: string | null }>(
+        `/api/donor-care/${list}/${row.person_id}/call`,
+        { ...payload, disposition: d.slug, direction: inbound ? "inbound" : undefined, run: list === "held" ? runName : undefined }
+      );
+      toast.success(`Saved: ${d.label}`, res.follow_up_on ? `${row.name} · on Follow-ups ${shortDate(res.follow_up_on)}` : row.name);
+      if (res.auto_closed) {
+        toast.info("Closed: Not reachable", `${res.unanswered_streak ?? ""} unanswered attempts in a row. Reopen it from Leads if needed.`);
+      }
+      form?.reset();
+      if (d.slug === "will_pay_qr") toast.info("Now send the QR", "It is on the right.");
+      else if (open?.person_id === row.person_id) setOpen(nextAfter(row));
       load();
       loadSummary();
     } catch (e) {
@@ -236,6 +280,8 @@ export default function DonorCarePage() {
       setSaving(null);
     }
   };
+
+  const noAnswer = dispositions.find((d) => d.slug === "no_answer") ?? null;
 
   const exportCsv = async () => {
     setExporting(true);
@@ -254,6 +300,8 @@ export default function DonorCarePage() {
     setList(l);
     setTab("to_call");
     setQ("");
+    setSite("");
+    setPage("");
     setData(null);
   };
 
@@ -337,6 +385,12 @@ export default function DonorCarePage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput value={q} onChange={setQ} placeholder="Search name or number" className="w-full sm:w-72" />
+            <SourceFilter
+              sources={data?.sources ?? []}
+              site={site}
+              page={page}
+              onChange={(s, p) => { setSite(s); setPage(p); }}
+            />
             <span className="flex-1" />
             <Button variant="secondary" icon="download" loading={exporting} disabled={!data?.donors} onClick={exportCsv}>
               Download all
@@ -349,8 +403,8 @@ export default function DonorCarePage() {
         ) : data.rows.length === 0 ? (
           <EmptyState
             icon="users"
-            title={q ? "No one matches" : tab === "to_call" ? "Everyone here has been called" : "No one here"}
-            message={q ? "Try another name or number." : tab === "later" ? "Call-backs you set appear here until their day." : tab === "done" ? "Donors you finish with appear here." : ""}
+            title={q || site || page ? "No one matches" : tab === "to_call" ? "Everyone here has been called" : "No one here"}
+            message={q || site || page ? "Try another name, number or source." : tab === "later" ? "Call-backs you set appear here until their day." : tab === "done" ? "Donors you finish with appear here." : ""}
           />
         ) : (
           <div className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
@@ -364,6 +418,7 @@ export default function DonorCarePage() {
                 <Th>Donor</Th>
                 <Th>Why call</Th>
                 <Th align="right">Given</Th>
+                <Th>Last gift from</Th>
                 <Th>Last call</Th>
                 <Th align="right">{""}</Th>
               </Thead>
@@ -385,6 +440,9 @@ export default function DonorCarePage() {
                       <span className="block text-xs text-ink-muted">{number(r.gifts)} gift{r.gifts === 1 ? "" : "s"}</span>
                     </Td>
                     <Td>
+                      <SourceCell site={r.last_site} page={r.last_page} />
+                    </Td>
+                    <Td>
                       <LastCall r={r} />
                     </Td>
                     <Td align="right" className="whitespace-nowrap">
@@ -392,9 +450,11 @@ export default function DonorCarePage() {
                         <a href={telOf(r.phone)} onClick={() => startCall(r)} className={buttonClass("primary", "sm")} title={`Call ${r.name}`}>
                           Call
                         </a>
-                        <Button size="sm" variant="secondary" loading={saving === r.person_id} onClick={() => void save(r, "no_answer")}>
-                          No answer
-                        </Button>
+                        {noAnswer && (
+                          <Button size="sm" variant="secondary" disabled={!!saving} onClick={() => void save(r, noAnswer)}>
+                            No answer
+                          </Button>
+                        )}
                         <Button size="sm" variant="secondary" onClick={() => setOpen(r)}>
                           Open
                         </Button>
@@ -415,10 +475,13 @@ export default function DonorCarePage() {
           row={open}
           run={runName}
           me={user?.name ?? ""}
-          saving={saving === open.person_id}
+          dispositions={dispositions}
+          retryAfterDays={retryAfterDays}
+          saving={saving}
           onCall={() => startCall(open)}
           onClose={() => setOpen(null)}
-          onSave={(o, n, f, next) => void save(open, o, n, f, next)}
+          onNext={nextAfter(open) ? () => setOpen(nextAfter(open)) : null}
+          onSave={(d, payload, inbound, form) => void save(open, d, payload, inbound, form)}
         />
       )}
     </div>
@@ -432,10 +495,10 @@ function LastCall({ r }: { r: Row }) {
   return (
     <>
       <Badge tone={outcomeOf(r.outcome)?.tone ?? "neutral"}>
-        {outcomeOf(r.outcome)?.label}
+        {r.disposition_label ?? outcomeOf(r.outcome)?.label}
         {r.outcome === "no_answer" && r.no_answers > 1 ? ` ×${r.no_answers}` : ""}
       </Badge>
-      {r.outcome === "call_later" && r.follow_up_on && <span className="ml-1 text-xs text-ink-muted">on {shortDate(r.follow_up_on)}</span>}
+      {r.follow_up_on && <span className="ml-1 text-xs text-ink-muted">Follow-up {shortDate(r.follow_up_on)}</span>}
       {r.note && <span className="mt-0.5 block max-w-xs text-xs text-ink-soft">{r.note}</span>}
       <span className="block text-xs text-ink-faint">
         {r.called_by_name ? `${r.called_by_name} · ` : ""}
@@ -445,43 +508,63 @@ function LastCall({ r }: { r: Row }) {
   );
 }
 
-/** One donor, everything needed for the call, and the result. */
+/** One donor, everything needed for the call, and the result - with the calling screen's own outcome panel. */
 function CallScreen({
   list,
   row,
   run,
   me,
+  dispositions,
+  retryAfterDays,
   saving,
   onCall,
   onClose,
+  onNext,
   onSave,
 }: {
   list: List;
   row: Row;
   run: string | null;
   me: string;
-  saving: boolean;
+  dispositions: Disposition[];
+  retryAfterDays: number;
+  saving: string | null;
   onCall: () => void;
   onClose: () => void;
-  onSave: (outcome: Outcome, note: string, followUp: string, next: boolean) => void;
+  onNext: (() => void) | null;
+  onSave: (d: Disposition, payload: Record<string, unknown>, inbound: boolean, form: CallForm) => void;
 }) {
   const [brief, setBrief] = useState<Brief | null>(null);
   const [briefError, setBriefError] = useState("");
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [note, setNote] = useState("");
-  const [day, setDay] = useState(istDayPlus(1));
+  const [leadId, setLeadId] = useState<string | null>(null);
+  const [inbound, setInbound] = useState(false);
+  const form = useCallForm();
+  const noteRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     apiClient
       .get<Brief>(`/api/donor-care/${list}/${row.person_id}/brief`)
       .then(setBrief)
       .catch((e) => setBriefError(e instanceof Error ? e.message : "Could not load the donor"));
+    // The donor's lead, for Send link / Send QR (made, closed, if they have none).
+    apiClient
+      .post<{ lead_id: string }>(`/api/donor-care/${list}/${row.person_id}/lead`, {})
+      .then((r) => setLeadId(r.lead_id))
+      .catch(() => setLeadId(null));
   }, [list, row.person_id]);
 
   const lines = useMemo(() => script(list, row, me, run), [list, row, me, run]);
   const others = (brief?.names ?? []).filter((n) => !n.is_primary);
-  const ready = !!outcome && (outcome !== "call_later" || day >= istToday());
-  const submit = (next: boolean) => outcome && onSave(outcome, note.trim(), outcome === "call_later" ? day : "", next);
+
+  const pick = (d: Disposition) => {
+    if (saving) return;
+    // As on the calling screen: "Will donate later" needs a day, a promise or a note.
+    if (d.slug === "will_donate" && !form.followUp && !form.customDate && !form.remWhen && !form.note.trim()) {
+      toast.warn("Pick when they will donate, or write a note.");
+      return;
+    }
+    onSave(d, form.payload(), inbound, form);
+  };
 
   return (
     <Modal
@@ -490,9 +573,12 @@ function CallScreen({
       wide
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>Close</Button>
-          <Button variant="secondary" loading={saving} disabled={!ready} onClick={() => submit(false)}>Save</Button>
-          <Button loading={saving} disabled={!ready} onClick={() => submit(true)}>Save and next</Button>
+          <Button variant="secondary" onClick={onClose} disabled={!!saving}>Close</Button>
+          {onNext && (
+            <Button variant="secondary" iconRight="arrowRight" onClick={onNext} disabled={!!saving}>
+              Skip to next donor
+            </Button>
+          )}
         </>
       }
     >
@@ -550,39 +636,41 @@ function CallScreen({
             </section>
 
             <section>
-              <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">How did it go?</p>
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {OUTCOMES.map((o) => (
-                  <button
-                    key={o.key}
-                    type="button"
-                    title={o.hint}
-                    onClick={() => setOutcome(o.key)}
-                    className={`rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${
-                      outcome === o.key ? "border-brand-600 bg-brand-50 text-brand-800" : "border-line bg-surface text-ink hover:bg-sunken"
-                    }`}
-                  >
-                    {o.label}
-                  </button>
-                ))}
-              </div>
-              {outcome === "call_later" && (
-                <div className="mt-3">
-                  <Field label="Call back on">
-                    <Input type="date" value={day} min={istToday()} onChange={(e) => setDay(e.target.value)} className="max-w-xs" />
-                  </Field>
-                </div>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-muted">How did it go?</p>
+              {dispositions.length === 0 ? (
+                <Skeleton className="h-40" />
+              ) : (
+                <OutcomePanel
+                  retryAfterDays={retryAfterDays}
+                  form={form}
+                  dispositions={dispositions}
+                  keys={NO_KEYS}
+                  saving={saving}
+                  onPick={pick}
+                  askFirst={false}
+                  selected={null}
+                  inbound={inbound}
+                  onInboundChange={setInbound}
+                  shortcutsOn={false}
+                  onShortcutsChange={() => undefined}
+                  showKeys={false}
+                  noteRef={noteRef}
+                  logged={null}
+                />
               )}
-              <div className="mt-3">
-                <Field label="Note" hint="What they said: the amount, the seva, the best time to call.">
-                  <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500} />
-                </Field>
-              </div>
             </section>
           </div>
 
           <div className="space-y-4">
             {briefError && <Alert tone="danger">{briefError}</Alert>}
+            {leadId && (
+              <section className="rounded-xl border border-line-soft p-3">
+                <SendLink leadId={leadId} leadName={row.name} compact onSent={() => toast.success("WhatsApp opened", "Press send there.")} />
+                <div className="mt-3 border-t border-line-soft pt-3">
+                  <SendQr leadId={leadId} leadName={row.name} onShared={() => toast.success("QR shared", "Press send in WhatsApp.")} />
+                </div>
+              </section>
+            )}
             <section>
               <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">Their gifts</p>
               {!brief ? (
@@ -598,6 +686,7 @@ function CallScreen({
                           {d.given_name ? ` · as ${d.given_name}` : ""}
                           {d.sevak_name ? ` · for ${d.sevak_name}` : ""}
                           {d.type === "recurring" ? " · monthly" : ""}
+                          {d.site ? ` · ${siteLabel(d.site)}${d.page ? ` ${d.page}` : ""}` : ""}
                         </span>
                       </span>
                       <span className="tabular-nums font-medium text-ink">{currency(d.amount)}</span>
@@ -614,9 +703,10 @@ function CallScreen({
                 <ul className="mt-2 space-y-1.5">
                   {brief.calls.map((c, i) => (
                     <li key={`${c.at}-${i}`} className="text-sm">
-                      <Badge tone={outcomeOf(c.outcome)?.tone ?? "neutral"}>{outcomeOf(c.outcome)?.label ?? c.outcome}</Badge>
+                      <Badge tone={outcomeOf(c.outcome)?.tone ?? "neutral"}>{c.result ?? outcomeOf(c.outcome)?.label ?? c.outcome}</Badge>
                       <span className="ml-1.5 text-xs text-ink-muted">
                         {dateTime(c.at)}{c.by ? ` · ${c.by}` : ""} · {LIST_NAME[c.list] ?? c.list}
+                        {c.follow_up_on ? ` · back on ${shortDate(c.follow_up_on)}` : ""}
                       </span>
                       {c.note && <span className="block text-xs text-ink-soft">{c.note}</span>}
                     </li>
@@ -628,5 +718,57 @@ function CallScreen({
         </div>
       </div>
     </Modal>
+  );
+}
+
+const NO_KEYS = new Map<string, number>();
+
+/** Site and page of the donor's last gift, with how many donors each holds in this list. */
+function SourceFilter({
+  sources,
+  site,
+  page,
+  onChange,
+}: {
+  sources: Source[];
+  site: string;
+  page: string;
+  onChange: (site: string, page: string) => void;
+}) {
+  const siteKey = (s: string | null) => s ?? "none";
+  const pageKey = (p: string | null) => p ?? "/";
+  const sites = new Map<string, number>();
+  for (const s of sources) sites.set(siteKey(s.site), (sites.get(siteKey(s.site)) ?? 0) + s.donors);
+  const pages = new Map<string, number>();
+  for (const s of sources) {
+    if (site && siteKey(s.site) !== site) continue;
+    pages.set(pageKey(s.page), (pages.get(pageKey(s.page)) ?? 0) + s.donors);
+  }
+  if (sources.length === 0 && !site && !page) return null;
+  return (
+    <>
+      <div className="w-full sm:w-48">
+        <Select
+          value={site}
+          onChange={(v) => onChange(v, "")}
+          ariaLabel="Site"
+          options={[
+            { value: "", label: "All sites" },
+            ...[...sites.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ value: k, label: `${k === "none" ? "Site not recorded" : siteLabel(k)} (${number(n)})` })),
+          ]}
+        />
+      </div>
+      <div className="w-full sm:w-60">
+        <Select
+          value={page}
+          onChange={(v) => onChange(site, v)}
+          ariaLabel="Page"
+          options={[
+            { value: "", label: "All pages" },
+            ...[...pages.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ value: k, label: `${k === "/" ? "No page" : k} (${number(n)})` })),
+          ]}
+        />
+      </div>
+    </>
   );
 }

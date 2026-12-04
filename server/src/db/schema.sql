@@ -3670,3 +3670,6 @@ INSERT INTO crm_dispositions (slug, label, counts_connected, suggests_status, wa
   ('donor_care_answered',  'Donor care - answered',     TRUE,  NULL, FALSE, 140, FALSE),
   ('donor_care_no_answer', 'Donor care - not answered', FALSE, NULL, FALSE, 150, FALSE)
 ON CONFLICT (slug) DO NOTHING;
+-- The ordinary call result (crm_dispositions) a donor care call was logged with: donor care calls are logged exactly
+-- like calling-screen calls (routes/donorCare.ts), and this keeps which one the caller chose.
+ALTER TABLE donor_care_calls ADD COLUMN IF NOT EXISTS disposition VARCHAR(30);

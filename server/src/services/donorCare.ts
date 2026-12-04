@@ -21,7 +21,7 @@ import { namesFor, type PersonName } from './personNames';
 
 export const LISTS = ['held', 'stopped', 'gave_once'] as const;
 export type CareList = (typeof LISTS)[number];
-export const OUTCOMES = ['will_give', 'gave', 'no_answer', 'call_later', 'not_interested', 'wrong_number'] as const;
+export const OUTCOMES = ['will_give', 'gave', 'no_answer', 'call_later', 'not_interested', 'wrong_number', 'spoke'] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 export const TABS = ['to_call', 'later', 'done'] as const;
 export type CareTab = (typeof TABS)[number];
@@ -35,7 +35,26 @@ const CALL_MEMORY_DAYS = 90;
 const MAX_ROWS = 300;
 /** The Meta per-person marketing limit (see waCampaigns.ts FAIL_REASON). */
 const META_LIMIT = `m.direction = 'outbound' AND m.status = 'failed' AND m.error ~* '131049|ecosystem'`;
-const FINAL = `('will_give', 'gave', 'not_interested', 'wrong_number')`;
+const FINAL = `('will_give', 'gave', 'not_interested', 'wrong_number', 'spoke')`;
+
+/**
+ * Where a donor goes after a call, from the ordinary call result (crm_dispositions) the caller chose:
+ *   gave            Donated now
+ *   will_give       Interested, Will donate, Will pay by QR - their day, if any, is on Follow-ups
+ *   call_later      Call back later - on Follow-ups on the day
+ *   not_interested  Not interested, Asked not to be called
+ *   wrong_number    Wrong number, Number does not exist
+ *   no_answer       any call that did not connect - stays to call
+ */
+export function outcomeFor(slug: string, connected: boolean, status: string | null): Outcome {
+  if (status === 'converted') return 'gave';
+  if (status === 'invalid') return 'wrong_number';
+  if (status === 'not_interested' || status === 'dnc') return 'not_interested';
+  if (!connected) return 'no_answer';
+  if (slug === 'call_back') return 'call_later';
+  if (status === 'interested' || status === 'callback') return 'will_give';
+  return 'spoke';
+}
 
 /* ------------------------------------------------------------ who is calling whom right now */
 
@@ -87,6 +106,9 @@ export interface CareRow {
   last_amount: number;
   /** What the last gift was for, as a person would say it. */
   last_purpose: string | null;
+  /** Where the last gift came from: the site (hkmv, annadan, drm) and its page (/donations, /ekadashi ...). */
+  last_site: string | null;
+  last_page: string | null;
   monthly: boolean;
   /** held: when the campaign message was held back. */
   held_at: string | null;
@@ -97,10 +119,27 @@ export interface CareRow {
   follow_up_on: string | null;
   called_at: string | null;
   called_by_name: string | null;
+  /** The ordinary call result the caller chose (crm_dispositions), and its label. */
+  disposition: string | null;
+  disposition_label: string | null;
   no_answers: number;
   tab: CareTab;
   /** Another caller tapped Call on this donor in the last few minutes. */
   calling_by: string | null;
+}
+
+/** A page as one spelling: "donations", "/donations/" and "/Donations" are the same page. */
+const PAGE = (col: string) => `NULLIF('/' || btrim(lower(btrim(COALESCE(${col}, ''))), '/'), '/')`;
+
+/** Narrow a list to the donors whose last gift came from one site and/or page. */
+export interface SourceFilter { site?: string; page?: string }
+function filterSql(f: SourceFilter): string {
+  const parts: string[] = [];
+  // Inlined, so both the counts and the rows can use it whatever their parameters - which is why only these
+  // characters are let through (no quote can reach the SQL).
+  if (f.site && /^[a-z0-9_-]{1,20}$/.test(f.site)) parts.push(f.site === 'none' ? `r.last_site IS NULL` : `r.last_site = '${f.site}'`);
+  if (f.page && /^\/[a-z0-9_\-./]{0,119}$/.test(f.page)) parts.push(f.page === '/' ? `r.last_page IS NULL` : `r.last_page = '${f.page}'`);
+  return parts.length ? `AND ${parts.join(' AND ')}` : '';
 }
 
 const STATS = `
@@ -139,26 +178,28 @@ function listSql(list: CareList): string {
     WITH ${cand},
     base AS (
       SELECT p.id AS person_id, p.name, p.phone, st.gifts, st.total, st.months, st.first_at, st.last_at,
-             lg.amount AS last_amount, lg.purpose AS last_purpose,
+             lg.amount AS last_amount, lg.purpose AS last_purpose, lg.site AS last_site, lg.page AS last_page,
              (st.recurring OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.person_id = p.id)) AS monthly,
              cand.held_at,
              (cand.held_at IS NOT NULL AND st.last_at >= cand.held_at) AS gave_since,
              lc.outcome, lc.note, to_char(lc.follow_up_on, 'YYYY-MM-DD') AS follow_up_on, lc.called_at,
-             u.name AS called_by_name, COALESCE(na.n, 0) AS no_answers
+             u.name AS called_by_name, lc.disposition, cd.label AS disposition_label, COALESCE(na.n, 0) AS no_answers
         FROM cand
         JOIN st ON st.person_id = cand.person_id
         JOIN live_people p ON p.id = cand.person_id
         LEFT JOIN LATERAL (
-          SELECT x.amount::float8 AS amount, ${displayPurposeSql('x.purpose', 'x.source_page')} AS purpose
+          SELECT x.amount::float8 AS amount, ${displayPurposeSql('x.purpose', 'x.source_page')} AS purpose,
+                 NULLIF(btrim(x.source_site), '') AS site, ${PAGE('x.source_page')} AS page
             FROM live_donations x WHERE x.person_id = p.id AND x.amount > 0
            ORDER BY x.created_at DESC LIMIT 1
         ) lg ON TRUE
         LEFT JOIN LATERAL (
-          SELECT k.outcome, k.note, k.follow_up_on, k.called_at, k.called_by FROM donor_care_calls k
+          SELECT k.outcome, k.note, k.follow_up_on, k.called_at, k.called_by, k.disposition FROM donor_care_calls k
            WHERE k.person_id = p.id AND k.list = $1 AND k.context = $2 ${callAge}
            ORDER BY k.called_at DESC LIMIT 1
         ) lc ON TRUE
         LEFT JOIN users u ON u.id = lc.called_by
+        LEFT JOIN crm_dispositions cd ON cd.slug = lc.disposition
         LEFT JOIN LATERAL (
           SELECT COUNT(*)::int AS n FROM donor_care_calls k
            WHERE k.person_id = p.id AND k.list = $1 AND k.context = $2 AND k.outcome = 'no_answer' ${callAge}
@@ -166,8 +207,10 @@ function listSql(list: CareList): string {
     ),
     r AS (
       SELECT base.*,
+             -- A call-back stays under "Call later": on its day it is on the Follow-ups page, the one place
+             -- every caller already works their call-backs, so it is not listed twice.
              CASE WHEN gave_since OR outcome IN ${FINAL} THEN 'done'
-                  WHEN outcome = 'call_later' AND follow_up_on::date > CURRENT_DATE THEN 'later'
+                  WHEN outcome = 'call_later' THEN 'later'
                   ELSE 'to_call' END AS tab
         FROM base
     )`;
@@ -181,12 +224,13 @@ const COUNTS = `SELECT COUNT(*) FILTER (WHERE tab = 'to_call')::int AS to_call, 
 export interface CareCounts { to_call: number; later: number; done: number; donors: number; given: number }
 
 /** The size of every list, for the cards at the top of the page. */
-export async function careSummary(heldRun: string): Promise<Record<CareList, CareCounts>> {
+export async function careSummary(heldRun: string, source: SourceFilter = {}): Promise<Record<CareList, CareCounts>> {
   const empty: CareCounts = { to_call: 0, later: 0, done: 0, donors: 0, given: 0 };
+  const only = `WHERE TRUE ${filterSql(source)}`;
   const [held, stopped, once] = await Promise.all([
-    heldRun ? pool.query(`${listSql('held')} ${COUNTS}`, ['held', heldRun]).then((r) => r.rows[0]) : Promise.resolve(empty),
-    pool.query(`${listSql('stopped')} ${COUNTS}`, ['stopped', '']).then((r) => r.rows[0]),
-    pool.query(`${listSql('gave_once')} ${COUNTS}`, ['gave_once', '']).then((r) => r.rows[0]),
+    heldRun ? pool.query(`${listSql('held')} ${COUNTS} ${only}`, ['held', heldRun]).then((r) => r.rows[0]) : Promise.resolve(empty),
+    pool.query(`${listSql('stopped')} ${COUNTS} ${only}`, ['stopped', '']).then((r) => r.rows[0]),
+    pool.query(`${listSql('gave_once')} ${COUNTS} ${only}`, ['gave_once', '']).then((r) => r.rows[0]),
   ]);
   return { held, stopped, gave_once: once };
 }
@@ -199,24 +243,36 @@ export interface CareListResult {
   total: number;
 }
 
-export async function careList(list: CareList, context: string, tab: CareTab, q: string, me?: string): Promise<CareListResult> {
+export interface CareSource { site: string | null; page: string | null; donors: number }
+
+export async function careList(
+  list: CareList,
+  context: string,
+  tab: CareTab,
+  q: string,
+  me?: string,
+  source: SourceFilter = {}
+): Promise<CareListResult & { sources: CareSource[] }> {
   const sql = listSql(list);
+  const only = filterSql(source);
   const term = q.trim();
   const digits = term.replace(/\D/g, '');
   const search = term ? `AND (r.name ILIKE '%' || $4 || '%' ${digits.length >= 3 ? `OR r.phone LIKE '%' || $5 || '%'` : ''})` : '';
   const params: unknown[] = [list, context, tab];
   if (term) params.push(term.replace(/[%_\\]/g, (c) => '\\' + c));
   if (term && digits.length >= 3) params.push(digits);
-  const [counts, rows] = await Promise.all([
-    pool.query(`${sql} ${COUNTS}`, [list, context]),
+  const [counts, rows, sources] = await Promise.all([
+    pool.query(`${sql} ${COUNTS} WHERE TRUE ${only}`, [list, context]),
     pool.query(
       `${sql}
        SELECT r.*, COUNT(*) OVER ()::int AS full_count FROM r
-        WHERE r.tab = $3 ${search}
+        WHERE r.tab = $3 ${search} ${only}
         ORDER BY ${tab === 'done' ? 'r.called_at DESC NULLS LAST, r.total DESC' : tab === 'later' ? 'r.follow_up_on, r.total DESC' : 'r.total DESC, r.last_at DESC'}
         LIMIT ${MAX_ROWS}`,
       params
     ),
+    // Where the whole list's last gifts came from, for the filter (not narrowed by it).
+    pool.query(`${sql} SELECT r.last_site AS site, r.last_page AS page, COUNT(*)::int AS donors FROM r GROUP BY 1, 2 ORDER BY 3 DESC`, [list, context]),
   ]);
   const c = counts.rows[0];
   return {
@@ -225,6 +281,7 @@ export async function careList(list: CareList, context: string, tab: CareTab, q:
     given: c.given,
     rows: rows.rows.map(({ full_count: _f, ...row }) => ({ ...row, calling_by: callingBy(row.person_id, me) }) as CareRow),
     total: rows.rows[0]?.full_count ?? 0,
+    sources: sources.rows,
   };
 }
 
@@ -233,8 +290,8 @@ export async function careList(list: CareList, context: string, tab: CareTab, q:
 export interface CareBrief {
   person: { id: string; name: string; phone: string; email: string | null };
   names: PersonName[];
-  donations: { at: string; amount: number; purpose: string | null; given_name: string | null; sevak_name: string | null; type: string }[];
-  calls: { at: string; list: string; context: string; outcome: Outcome; note: string | null; follow_up_on: string | null; by: string | null }[];
+  donations: { at: string; amount: number; purpose: string | null; given_name: string | null; sevak_name: string | null; type: string; site: string | null; page: string | null }[];
+  calls: { at: string; list: string; context: string; outcome: Outcome; result: string | null; note: string | null; follow_up_on: string | null; by: string | null }[];
   /** The donor's lead in the calling system, when they have one: another caller may be working them. */
   lead: { status: string; status_label: string | null; owner: string | null; next_follow_up_at: string | null } | null;
 }
@@ -248,13 +305,14 @@ export async function careBrief(personId: string): Promise<CareBrief | null> {
     namesFor(personId).catch(() => [] as PersonName[]),
     pool.query(
       `SELECT d.created_at AS at, d.amount::float8 AS amount, ${displayPurposeSql('d.purpose', 'd.source_page')} AS purpose,
-              NULLIF(btrim(d.given_name), '') AS given_name, NULLIF(btrim(d.sevak_name), '') AS sevak_name, d.type
+              NULLIF(btrim(d.given_name), '') AS given_name, NULLIF(btrim(d.sevak_name), '') AS sevak_name, d.type,
+              NULLIF(btrim(d.source_site), '') AS site, ${PAGE('d.source_page')} AS page
          FROM live_donations d WHERE d.person_id = $1 AND d.amount > 0 ORDER BY d.created_at DESC LIMIT 12`,
       [personId]
     ),
     pool.query(
-      `SELECT k.called_at AS at, k.list, k.context, k.outcome, k.note, to_char(k.follow_up_on, 'YYYY-MM-DD') AS follow_up_on, u.name AS by
-         FROM donor_care_calls k LEFT JOIN users u ON u.id = k.called_by
+      `SELECT k.called_at AS at, k.list, k.context, k.outcome, cd.label AS result, k.note, to_char(k.follow_up_on, 'YYYY-MM-DD') AS follow_up_on, u.name AS by
+         FROM donor_care_calls k LEFT JOIN users u ON u.id = k.called_by LEFT JOIN crm_dispositions cd ON cd.slug = k.disposition
         WHERE k.person_id = $1 ORDER BY k.called_at DESC LIMIT 10`,
       [personId]
     ),
@@ -285,22 +343,23 @@ const OUTCOME_LABEL: Record<Outcome, string> = {
   call_later: 'Call later',
   not_interested: 'Not interested',
   wrong_number: 'Wrong number',
+  spoke: 'Spoke',
 };
 
 /** The whole list as CSV, every tab. */
-export async function careCsv(list: CareList, context: string): Promise<string> {
-  const r = await pool.query(`${listSql(list)} SELECT * FROM r ORDER BY total DESC`, [list, context]);
+export async function careCsv(list: CareList, context: string, source: SourceFilter = {}): Promise<string> {
+  const r = await pool.query(`${listSql(list)} SELECT * FROM r WHERE TRUE ${filterSql(source)} ORDER BY total DESC`, [list, context]);
   const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : '');
   const tabName: Record<CareTab, string> = { to_call: 'To call', later: 'Call later', done: 'Done' };
   const lines = [
-    ['Name', 'Phone', 'Total given (Rs)', 'Times given', 'Months given in', 'First gift', 'Last gift', 'Last gift (Rs)', 'Last gift for', 'Monthly donor',
-      ...(list === 'held' ? ['Gave since the campaign'] : []), 'Status', 'Last call', 'Call result', 'Note', 'Call back on', 'Called by'].map(q).join(','),
+    ['Name', 'Phone', 'Total given (Rs)', 'Times given', 'Months given in', 'First gift', 'Last gift', 'Last gift (Rs)', 'Last gift for', 'Last gift site', 'Last gift page', 'Monthly donor',
+      ...(list === 'held' ? ['Gave since the campaign'] : []), 'Status', 'Last call', 'Call result', 'Outcome', 'Note', 'Call back on', 'Called by'].map(q).join(','),
   ];
   for (const x of r.rows as CareRow[]) {
     lines.push(
-      [x.name, x.phone, x.total, x.gifts, x.months, day(x.first_at), day(x.last_at), x.last_amount, x.last_purpose ?? '', x.monthly ? 'Yes' : 'No',
-        ...(list === 'held' ? [x.gave_since ? 'Yes' : 'No'] : []), tabName[x.tab], day(x.called_at), x.outcome ? OUTCOME_LABEL[x.outcome] : '',
+      [x.name, x.phone, x.total, x.gifts, x.months, day(x.first_at), day(x.last_at), x.last_amount, x.last_purpose ?? '', x.last_site ?? '', x.last_page ?? '', x.monthly ? 'Yes' : 'No',
+        ...(list === 'held' ? [x.gave_since ? 'Yes' : 'No'] : []), tabName[x.tab], day(x.called_at), x.disposition_label ?? '', x.outcome ? OUTCOME_LABEL[x.outcome] : '',
         x.note ?? '', x.follow_up_on ?? '', x.called_by_name ?? ''].map(q).join(',')
     );
   }
@@ -315,13 +374,14 @@ export async function logCall(
   outcome: Outcome,
   note: string | null,
   followUpOn: string | null,
-  userId: string | null
+  userId: string | null,
+  disposition: string | null = null
 ): Promise<boolean> {
   const r = await pool.query(
-    `INSERT INTO donor_care_calls (person_id, list, context, outcome, note, follow_up_on, called_by)
-     SELECT p.id, $2, $3, $4, $5, $6::date, $7 FROM people p WHERE p.id = $1
+    `INSERT INTO donor_care_calls (person_id, list, context, outcome, note, follow_up_on, called_by, disposition)
+     SELECT p.id, $2, $3, $4, $5, $6::date, $7, $8 FROM people p WHERE p.id = $1
      RETURNING id`,
-    [personId, list, context, outcome, note, followUpOn, userId]
+    [personId, list, context, outcome, note, followUpOn, userId, disposition]
   );
   if (r.rowCount) clearCalling(personId);
   return (r.rowCount ?? 0) > 0;

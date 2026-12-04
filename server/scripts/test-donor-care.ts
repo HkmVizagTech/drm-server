@@ -9,6 +9,7 @@ import pool from '../src/db/pool';
 import { runMigrations } from '../src/db/migrate';
 import { generateToken } from '../src/middleware/auth';
 import donorCareRoutes from '../src/routes/donorCare';
+import { FOLLOW_UP_LISTED } from '../src/routes/crmLists';
 
 const dbName = (process.env.DATABASE_URL ?? '').split('/').pop()?.split('?')[0] ?? '';
 if (!/_test$/.test(dbName)) {
@@ -25,7 +26,7 @@ const check = (n: string, ok: boolean, d?: unknown) => {
 async function main() {
   await runMigrations();
   await runMigrations(); // the schema must apply twice
-  await pool.query(`TRUNCATE donor_care_calls, lead_activities, leads, wa_messages, wa_conversations, donations, people, users RESTART IDENTITY CASCADE`);
+  await pool.query(`TRUNCATE donor_care_calls, lead_reminders, lead_activities, leads, wa_messages, wa_conversations, donations, people, users RESTART IDENTITY CASCADE`);
   const ADMIN = '11111111-1111-1111-1111-111111111111', CALLER = '22222222-2222-2222-2222-222222222222', DEV = '33333333-3333-3333-3333-333333333333';
   await pool.query(`INSERT INTO users (id, name, email, password_hash, role) VALUES ($1, 'Admin', 'a@t', 'x', 'admin'), ($2, 'Caller', 'c@t', 'x', 'caller'), ($3, 'Dev', 'd@t', 'x', 'devotee')`, [ADMIN, CALLER, DEV]);
   const admin = generateToken({ userId: ADMIN, role: 'admin' } as never);
@@ -38,7 +39,7 @@ async function main() {
   const A = await p('Asha', '9000000011'), B = await p('Bala', '9000000012'), C = await p('Chitra', '9000000013');
   const D = await p('Dev', '+91 90000 00014'), E = await p('Esha', '9000000015'), F = await p('Fani', '9000000016');
   const give = (who: string, amount: number, daysAgo: number) =>
-    pool.query(`INSERT INTO donations (person_id, amount, type, purpose, payment_mode, source, created_at) VALUES ($1, $2, 'one-time', 'general', 'upi', 'website', NOW() - make_interval(days => $3))`, [who, amount, daysAgo]);
+    pool.query(`INSERT INTO donations (person_id, amount, type, purpose, payment_mode, source, source_site, source_page, created_at) VALUES ($1, $2, 'one-time', 'general', 'upi', 'website', $4, $5, NOW() - make_interval(days => $3))`, [who, amount, daysAgo, who === A ? 'annadan' : 'hkmv', who === A ? '/' : 'Donations/']);
   await give(A, 1000, 150); await give(A, 2000, 100);
   await give(B, 500, 100);
   await give(C, 300, 70); await give(C, 300, 40); await give(C, 300, 10);
@@ -98,27 +99,39 @@ async function main() {
   check('Dev is to call (his stored number has +91 and spaces)', r.body.rows.length === 1 && r.body.rows[0].name === 'Dev', r.body.rows);
   check('Esha gave since, so is done; Fani never gave, so is not listed', r.body.counts.done === 1 && r.body.donors === 2, r.body.counts);
 
-  console.log('\n--- calls ---');
-  r = await call('POST', `/api/donor-care/held/${D}/call`, { outcome: 'call_later', run }, caller);
-  check('a call-back needs a day', r.status === 400, r);
-  r = await call('POST', `/api/donor-care/held/${D}/call`, { outcome: 'maybe', run }, caller);
-  check('an unknown result is refused', r.status === 400, r);
-  r = await call('POST', `/api/donor-care/held/${D}/call`, { outcome: 'no_answer', run }, caller);
-  check('no answer is saved', r.status === 200, r);
+  console.log('\n--- calls: logged exactly like the calling screen ---');
+  r = await call('POST', `/api/donor-care/held/${D}/call`, { disposition: 'maybe', run }, caller);
+  check('an unknown call result is refused', r.status === 400, r);
+  r = await call('POST', `/api/donor-care/held/${D}/call`, { disposition: 'donor_care_answered', run }, caller);
+  check('an inactive (hidden) call result is refused', r.status === 400, r);
+  r = await call('POST', `/api/donor-care/held/${D}/call`, { disposition: 'no_answer', run }, caller);
+  check('no answer is saved', r.status === 200 && r.body.outcome === 'no_answer', r);
   r = await call('GET', '/api/donor-care/held', undefined, caller);
-  check('and he stays to call, with the attempt shown', r.body.rows[0]?.outcome === 'no_answer' && r.body.rows[0].no_answers === 1 && r.body.rows[0].called_by_name === 'Caller', r.body.rows);
-  r = await call('POST', `/api/donor-care/held/${D}/call`, { outcome: 'call_later', follow_up_on: '2099-01-01', note: 'after 6pm', run }, caller);
+  check('and he stays to call, with the attempt and the result shown', r.body.rows[0]?.outcome === 'no_answer' && r.body.rows[0].no_answers === 1 && r.body.rows[0].called_by_name === 'Caller' && r.body.rows[0].disposition_label === 'No answer', r.body.rows);
+  const back = '2099-01-01T04:30:00.000Z'; // 10am IST
+  r = await call('POST', `/api/donor-care/held/${D}/call`, { disposition: 'call_back', next_follow_up_at: back, note: 'after 6pm', run }, caller);
+  check('call back later with a day', r.status === 200 && r.body.outcome === 'call_later' && r.body.follow_up_on === '2099-01-01', r.body);
   r = await call('GET', '/api/donor-care/held?tab=later', undefined, caller);
-  check('a call-back moves him to Call later', r.body.counts.later === 1 && r.body.rows[0]?.follow_up_on === '2099-01-01' && r.body.rows[0].note === 'after 6pm', r.body);
+  check('moves him to Call later, with the day', r.body.counts.later === 1 && r.body.rows[0]?.follow_up_on === '2099-01-01' && r.body.rows[0].note === 'after 6pm', r.body);
+  const fu = await pool.query(
+    `SELECT l.next_follow_up_at, l.follow_up_auto FROM leads l WHERE l.phone = '9000000014' AND l.next_follow_up_at IS NOT NULL AND ${FOLLOW_UP_LISTED}`
+  );
+  check('and he is on the Follow-ups page for that day', fu.rowCount === 1 && new Date(fu.rows[0].next_follow_up_at).toISOString() === back, fu.rows);
   r = await call('GET', '/api/donor-care/stopped', undefined, caller);
   check('a held-back call does not touch the stopped list', r.body.rows.find((x: any) => x.name === 'Dev')?.outcome === null, r.body.rows);
-  r = await call('POST', `/api/donor-care/stopped/${A}/call`, { outcome: 'will_give', note: 'Rs 2,000 on Sunday' }, admin);
+
+  r = await call('POST', `/api/donor-care/stopped/${A}/call`, {
+    disposition: 'will_donate', note: 'Rs 2,000 on Sunday',
+    reminder: { occasion: 'Sunday', due_at: '2099-02-01T05:30:00.000Z', expected_amount: 2000, lead_times: [60] },
+  }, admin);
+  check('will donate, with a promise', r.status === 200 && r.body.outcome === 'will_give', r.body);
   r = await call('GET', '/api/donor-care/stopped?tab=done', undefined, admin);
-  check('"will give" moves Asha to Done', r.body.counts.done === 1 && r.body.rows[0]?.name === 'Asha', r.body);
-  r = await call('POST', `/api/donor-care/stopped/00000000-0000-0000-0000-000000000000/call`, { outcome: 'gave' }, admin);
-  check('an unknown donor is a 404', r.status === 404, r);
-  const before = (await pool.query(`SELECT COUNT(*)::int n FROM donations`)).rows[0].n;
-  check('saving calls created no donation', before === 13, before);
+  check('moves Asha to Done', r.body.counts.done === 1 && r.body.rows[0]?.name === 'Asha', r.body);
+  const promise = await pool.query(`SELECT r.status, r.expected_amount::float8 AS amount FROM lead_reminders r JOIN leads l ON l.id = r.lead_id WHERE l.phone = '9000000011'`);
+  check('and the promise is on the reminders, as from the calling screen', promise.rowCount === 1 && promise.rows[0].status === 'open' && promise.rows[0].amount === 2000, promise.rows);
+
+  r = await call('POST', `/api/donor-care/stopped/00000000-0000-0000-0000-000000000000/call`, { disposition: 'no_answer' }, admin);
+  check('an unknown donor is refused', r.status === 400 || r.status === 404, r);
 
   console.log('\n--- the call log (Team activity) ---');
   const logged = await pool.query(
@@ -126,22 +139,13 @@ async function main() {
       WHERE a.kind = 'call' ORDER BY a.occurred_at`
   );
   check('every saved call is in the call log, for the caller who made it', logged.rowCount === 3 && logged.rows.slice(0, 2).every((x) => x.user_id === CALLER) && logged.rows[2].user_id === ADMIN, logged.rows);
-  check('no answer and answered are told apart', logged.rows[0].disposition === 'donor_care_no_answer' && logged.rows[1].disposition === 'donor_care_answered', logged.rows);
-  check('as outbound calls, with what was said', logged.rows.every((x) => x.direction === 'outbound') && /after 6pm/.test(logged.rows[1].note), logged.rows);
-  check('a donor with no lead got a closed "Donor care" lead', logged.rows.every((x) => x.status === 'donor_care'), logged.rows);
-  // A donor who already has a lead keeps it as it was.
-  await pool.query(`INSERT INTO leads (phone, name, person_id, status, next_follow_up_at) VALUES ('9000000013', 'Chitra', $1, 'interested', NOW() + INTERVAL '2 days')`, [C]);
-  await pool.query(`INSERT INTO donor_care_calls (person_id, list, outcome) VALUES ($1, 'stopped', 'no_answer')`, [C]); // just a row to compare with
-  r = await call('POST', `/api/donor-care/stopped/${C}/call-start`, {}, caller);
-  check('Call makes sure of the lead', r.body.ok === true, r.body);
-  r = await call('POST', `/api/donor-care/stopped/${C}/call`, { outcome: 'no_answer' }, caller);
-  const lead = (await pool.query(`SELECT status, next_follow_up_at IS NOT NULL AS has_follow_up, assigned_to FROM leads WHERE phone = '9000000013'`)).rows[0];
-  check('an existing lead keeps its status, follow-up and owner', lead.status === 'interested' && lead.has_follow_up && lead.assigned_to === null, lead);
-  const mine = (await pool.query(`SELECT COUNT(*)::int n FROM lead_activities a JOIN leads l ON l.id = a.lead_id WHERE l.phone = '9000000013' AND a.kind = 'call' AND a.user_id = $1`, [CALLER])).rows[0].n;
-  check('and the call is still in its call log', mine === 1, mine);
+  check('with the ordinary call results', logged.rows.map((x) => x.disposition).join(',') === 'no_answer,call_back,will_donate', logged.rows);
+  check('as outbound calls, with what was said', logged.rows.every((x) => x.direction === 'outbound') && /after 6pm/.test(logged.rows[1].note ?? ''), logged.rows);
   r = await call('POST', `/api/donor-care/stopped/${B}/call-start`, {}, caller);
   const made = (await pool.query(`SELECT status, assigned_to, tags FROM leads WHERE phone = '9000000012'`)).rows[0];
   check('Call on a donor with no lead makes a closed one, the caller\'s', made?.status === 'donor_care' && made.assigned_to === CALLER && made.tags.includes('donor_care'), made);
+  r = await call('POST', `/api/donor-care/stopped/${B}/lead`, {}, caller);
+  check('the lead id for Send link / Send QR', typeof r.body.lead_id === 'string', r.body);
 
   console.log('\n--- the cards, the brief, and two callers ---');
   r = await call('GET', '/api/donor-care/summary', undefined, caller);
@@ -153,9 +157,21 @@ async function main() {
   check('another caller sees who is calling', r.body.rows[0]?.calling_by === 'Caller', r.body.rows);
   r = await call('GET', '/api/donor-care/gave_once', undefined, caller);
   check('the caller themself does not', r.body.rows[0]?.calling_by === null, r.body.rows);
-  r = await call('POST', `/api/donor-care/gave_once/${G}/call`, { outcome: 'will_give' }, caller);
+  r = await call('POST', `/api/donor-care/gave_once/${G}/call`, { disposition: 'interested' }, caller);
   r = await call('GET', '/api/donor-care/gave_once?tab=done', undefined, admin);
   check('saving clears it', r.body.rows[0]?.calling_by === null && r.body.rows[0]?.outcome === 'will_give', r.body.rows);
+
+  console.log('\n--- where the last gift came from ---');
+  r = await call('GET', '/api/donor-care/stopped?tab=to_call', undefined, admin);
+  const dev = r.body.rows.find((x: any) => x.name === 'Dev');
+  check('the last gift\'s site and page, the page in one spelling', dev?.last_site === 'hkmv' && dev?.last_page === '/donations', dev);
+  check('the filter options cover the list', r.body.sources.some((x: any) => x.site === 'annadan' && x.page === null) && r.body.sources.some((x: any) => x.site === 'hkmv' && x.page === '/donations'), r.body.sources);
+  r = await call('GET', '/api/donor-care/stopped?tab=done&site=annadan', undefined, admin);
+  check('site filter: only Asha (annadan), and the counts follow it', r.body.rows.length === 1 && r.body.rows[0].name === 'Asha' && r.body.counts.to_call === 0, r.body);
+  r = await call('GET', '/api/donor-care/stopped?site=hkmv&page=%2Fdonations', undefined, admin);
+  check('page filter: only Dev', r.body.rows.length === 1 && r.body.rows[0].name === 'Dev', r.body.rows);
+  r = await call('GET', "/api/donor-care/stopped?site=x'%3B--", undefined, admin);
+  check('a bad site is ignored, not run', r.status === 200, r);
 
   console.log('\n--- search and download ---');
   r = await call('GET', '/api/donor-care/stopped?q=0014', undefined, admin);

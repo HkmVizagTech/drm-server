@@ -2,23 +2,27 @@
 //
 //   GET  /runs                          campaign runs with messages held back by Meta (for the held list)
 //   GET  /summary?run=                  the size of every list, for the cards at the top
-//   GET  /:list?tab=&q=&run=            one tab of a list, with the counts of every tab
+//   GET  /:list?tab=&q=&run=&site=&page=  one tab of a list, with the counts of every tab; site/page narrow it to
+//                                       donors whose last gift came from there
 //   GET  /:list/:personId/brief         the donor on one screen: their gifts, names, past calls, their lead
 //   GET  /:list/export.csv?run=         the whole list
-//   POST /:list/:personId/call-start    the caller tapped Call: make sure the donor has a lead (see below)
-//   POST /:list/:personId/call          save a call { outcome, note?, follow_up_on?, run? }
+//   POST /:list/:personId/lead          the donor's lead id (made if they have none), for Send link / Send QR
+//   POST /:list/:personId/call-start    the caller tapped Call: "being called" for the others, and the lead
+//   POST /:list/:personId/call          save a call - THE SAME CALL AS EVERYWHERE ELSE in DRM:
+//                                       { disposition, note?, next_follow_up_at?, reminder?, donated_amount?,
+//                                         duration_seconds?, direction?, run? }
 //
-// A saved call is also written to the ordinary call log (lead_activities) against the donor's lead, so it counts in
-// Team activity, My calls and the reports for the caller who made it. A donor with no lead gets one with the closed
-// "Donor care" status (never in a queue or the follow-ups); a lead they already have is left exactly as it was -
-// its status, owner, follow-up and notes. The phone app only keeps calls to numbers that are leads, which is why the
-// lead is made when Call is tapped.
+// ONE WAY OF CALLING. A donor care call is logged exactly as the calling screen logs one (logCallForLead, the
+// same outcomes): a callback date puts the donor on Follow-ups on that day, a promise rings the reminder bell,
+// "Donated now" with an amount records the money, an unanswered call follows the same retry rules, and the call
+// counts in Team activity and My calls. Donor care then only remembers which tab the donor belongs in.
+// A donor with no lead gets one with the closed "Donor care" status first (never in a calling queue by itself).
 
 import { Router, Request, Response } from 'express';
 import pool from '../db/pool';
 import { authenticate, authorize } from '../middleware/auth';
-import { upsertLead } from './crm';
-import { careBrief, careCsv, careList, careSummary, heldRuns, LISTS, logCall, markCalling, OUTCOMES, TABS, type CareList, type CareTab, type Outcome } from '../services/donorCare';
+import { logCallForLead, upsertLead } from './crm';
+import { careBrief, careCsv, careList, careSummary, heldRuns, LISTS, logCall, markCalling, outcomeFor, TABS, type CareList, type CareTab } from '../services/donorCare';
 
 const router = Router();
 router.use(authenticate, authorize('admin', 'caller'));
@@ -38,11 +42,13 @@ async function scope(req: Request, res: Response, run: unknown): Promise<{ list:
   return { list, context };
 }
 
-const LIST_LABEL: Record<CareList, string> = { held: 'Meta held back', stopped: 'Stopped giving', gave_once: 'Gave once' };
-const OUTCOME_LABEL: Record<Outcome, string> = {
-  will_give: 'will give', gave: 'gave', no_answer: 'no answer', call_later: 'call later', not_interested: 'not interested', wrong_number: 'wrong number',
-};
+/** The site / page filter from the query, lower-cased (the service checks the characters). */
+const sourceOf = (q: Record<string, unknown>) => ({
+  site: String(q.site ?? '').trim().toLowerCase() || undefined,
+  page: String(q.page ?? '').trim().toLowerCase() || undefined,
+});
 
+const LIST_LABEL: Record<CareList, string> = { held: 'Meta held back', stopped: 'Stopped giving', gave_once: 'Gave once' };
 /** The donor's lead, made with the closed "Donor care" status when they have none. Null without a usable number. */
 async function ensureCareLead(personId: string, list: CareList, user: { userId?: string; role?: string } | undefined): Promise<string | null> {
   const p = (await pool.query(`SELECT name, phone FROM people WHERE id = $1`, [personId])).rows[0];
@@ -63,29 +69,6 @@ async function ensureCareLead(personId: string, list: CareList, user: { userId?:
   return String(lead.id);
 }
 
-/** Put the call in the ordinary call log. Never fatal: the donor care record is already saved. */
-async function trackCall(personId: string, list: CareList, outcome: Outcome, note: string | null, user: { userId?: string; role?: string } | undefined) {
-  try {
-    const leadId = await ensureCareLead(personId, list, user);
-    if (!leadId) return;
-    // Written straight to the call log rather than through logCallForLead: that one also moves the lead on (its
-    // follow-up date, remarks, attempt count), and a donor care call must leave the donor's lead as it was.
-    await pool.query(
-      `INSERT INTO lead_activities (lead_id, user_id, kind, direction, disposition, connected, source, note)
-       VALUES ($1, $2, 'call', 'outbound', $3, $4, 'manual', $5)`,
-      [
-        leadId,
-        user?.userId ?? null,
-        outcome === 'no_answer' ? 'donor_care_no_answer' : 'donor_care_answered',
-        outcome !== 'no_answer',
-        `Donor care (${LIST_LABEL[list]}): ${OUTCOME_LABEL[outcome]}${note ? ` - ${note}` : ''}`,
-      ]
-    );
-  } catch (e) {
-    console.error('donorCare call tracking failed (non-fatal):', (e as Error).message);
-  }
-}
-
 router.get('/runs', async (_req, res) => {
   try {
     res.json({ runs: await heldRuns() });
@@ -98,7 +81,7 @@ router.get('/runs', async (_req, res) => {
 router.get('/summary', async (req, res) => {
   try {
     const run = String(req.query.run ?? '').trim().slice(0, 200) || (await heldRuns())[0]?.run || '';
-    res.json({ run: run || null, lists: await careSummary(run) });
+    res.json({ run: run || null, lists: await careSummary(run, sourceOf(req.query)) });
   } catch (e) {
     console.error('donorCare.summary error:', (e as Error).message);
     res.status(500).json({ error: 'Could not load the lists.' });
@@ -112,8 +95,8 @@ router.get('/:list', async (req, res) => {
     const tab = (TABS.includes(String(req.query.tab) as CareTab) ? String(req.query.tab) : 'to_call') as CareTab;
     const q = String(req.query.q ?? '').slice(0, 80);
     const result = s.list === 'held' && !s.context
-      ? { counts: { to_call: 0, later: 0, done: 0 }, donors: 0, given: 0, rows: [], total: 0 }
-      : await careList(s.list, s.context, tab, q, req.user?.userId);
+      ? { counts: { to_call: 0, later: 0, done: 0 }, donors: 0, given: 0, rows: [], total: 0, sources: [] }
+      : await careList(s.list, s.context, tab, q, req.user?.userId, sourceOf(req.query));
     res.json({ ...result, run: s.list === 'held' ? s.context : null });
   } catch (e) {
     console.error('donorCare.list error:', (e as Error).message);
@@ -126,7 +109,7 @@ router.get('/:list/export.csv', async (req, res) => {
     const s = await scope(req, res, req.query.run);
     if (!s) return;
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.send(await careCsv(s.list, s.context));
+    res.send(await careCsv(s.list, s.context, sourceOf(req.query)));
   } catch (e) {
     console.error('donorCare.export error:', (e as Error).message);
     res.status(500).json({ error: 'Could not make the file.' });
@@ -163,6 +146,20 @@ router.post('/:list/:personId/call-start', async (req, res) => {
   }
 });
 
+router.post('/:list/:personId/lead', async (req, res) => {
+  try {
+    const list = String(req.params.list) as CareList;
+    const personId = String(req.params.personId);
+    if (!LISTS.includes(list) || !UUID.test(personId)) return res.status(404).json({ error: 'Donor not found.' });
+    const leadId = await ensureCareLead(personId, list, req.user);
+    if (!leadId) return res.status(400).json({ error: 'This donor has no mobile number to call.' });
+    res.json({ lead_id: leadId });
+  } catch (e) {
+    console.error('donorCare.lead error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not open the donor.' });
+  }
+});
+
 router.post('/:list/:personId/call', async (req, res) => {
   try {
     const s = await scope(req, res, req.body?.run);
@@ -170,21 +167,28 @@ router.post('/:list/:personId/call', async (req, res) => {
     if (s.list === 'held' && !s.context) return res.status(400).json({ error: 'Which campaign was this call for?' });
     const personId = String(req.params.personId);
     if (!UUID.test(personId)) return res.status(404).json({ error: 'Donor not found.' });
-    const outcome = String(req.body?.outcome ?? '') as Outcome;
-    if (!OUTCOMES.includes(outcome)) return res.status(400).json({ error: 'Choose how the call went.' });
+    const disposition = String(req.body?.disposition ?? '').slice(0, 30);
+    const d = (await pool.query(`SELECT slug, counts_connected, suggests_status FROM crm_dispositions WHERE slug = $1 AND active`, [disposition])).rows[0];
+    if (!d) return res.status(400).json({ error: 'Choose how the call went.' });
+    const leadId = await ensureCareLead(personId, s.list, req.user);
+    if (!leadId) return res.status(400).json({ error: 'This donor has no mobile number to call.' });
+
+    // The ordinary call: everything the calling screen's outcome does (follow-up, promise, money, retries).
+    const { run: _run, ...body } = (req.body ?? {}) as Record<string, unknown>;
+    const logged = await logCallForLead(leadId, { ...body, disposition }, req.user ? { userId: req.user.userId, role: req.user.role } : null);
+    const lead = logged.lead as { next_follow_up_at?: string | Date | null; auto_closed?: boolean; unanswered_streak?: number };
+
+    // Which tab the donor now belongs in, and the day they come back, from what the call did.
+    const outcome = outcomeFor(d.slug, d.counts_connected, d.suggests_status);
+    const backOn = lead.next_follow_up_at && (outcome === 'call_later' || outcome === 'will_give')
+      ? (await pool.query(`SELECT to_char($1::timestamptz, 'YYYY-MM-DD') AS day`, [lead.next_follow_up_at])).rows[0].day
+      : null;
     const note = String(req.body?.note ?? '').trim().slice(0, 500) || null;
-    let followUp: string | null = null;
-    if (outcome === 'call_later') {
-      followUp = String(req.body?.follow_up_on ?? '').slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(followUp) || Number.isNaN(Date.parse(followUp))) {
-        return res.status(400).json({ error: 'Pick the day to call back.' });
-      }
-    }
-    const ok = await logCall(s.list, s.context, personId, outcome, note, followUp, req.user?.userId ?? null);
-    if (!ok) return res.status(404).json({ error: 'Donor not found.' });
-    await trackCall(personId, s.list, outcome, note, req.user);
-    res.json({ ok: true });
+    await logCall(s.list, s.context, personId, outcome, note, backOn, req.user?.userId ?? null, d.slug);
+    res.json({ ok: true, outcome, follow_up_on: backOn, auto_closed: !!lead.auto_closed, unanswered_streak: lead.unanswered_streak ?? null });
   } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status) return res.status(status).json({ error: (e as Error).message });
     console.error('donorCare.call error:', (e as Error).message);
     res.status(500).json({ error: 'Could not save the call.' });
   }
