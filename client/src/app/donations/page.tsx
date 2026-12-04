@@ -50,6 +50,8 @@ interface Donation {
   created_at: string;
   donor_name?: string;
   donor_phone?: string;
+  /** The name this gift was made under, when the site sent one (a family can share one number). */
+  given_name?: string | null;
   source_site?: string | null;
   /** The site of the caller's link that brought this donation, when there was one. Shown before source_site. */
   link_site?: string | null;
@@ -578,6 +580,7 @@ export default function DonationsPage() {
                     >
                       {d.donor_name || "—"}
                     </Link>
+                    {givenAs(d) && <span className="block text-xs text-ink-muted">gave as {givenAs(d)}</span>}
                     {d.donor_phone && (
                       <span className="block text-xs tabular-nums text-ink-muted">{d.donor_phone}</span>
                     )}
@@ -757,6 +760,7 @@ function DonationDetail({ donation, onChanged }: { donation: Donation; onChanged
     <div className="space-y-4">
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
         <DetailField label="Donor" value={donation.donor_name} />
+        {givenAs(donation) && <DetailField label="Name used" value={givenAs(donation)} />}
         <DetailField label="Phone" value={donation.donor_phone} />
         <DetailField label="Amount" value={currency(donation.amount)} />
         <DetailField label="Purpose" value={titleCase(donation.display_purpose || donation.purpose)} />
@@ -1004,3 +1008,9 @@ function RecordDonationModal({ onClose, onSaved }: { onClose: () => void; onSave
   );
 }
 
+/** The name the gift was made under, when it is not the donor's profile name. */
+function givenAs(d: { given_name?: string | null; donor_name?: string }): string | null {
+  const g = (d.given_name ?? "").trim();
+  const key = (n: string) => n.trim().replace(/\s+/g, " ").toLowerCase();
+  return g && key(g) !== key(d.donor_name ?? "") ? g : null;
+}

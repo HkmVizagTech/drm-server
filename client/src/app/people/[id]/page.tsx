@@ -134,7 +134,20 @@ interface Donation {
   subscription_id?: string;
   external_ref?: string;
   created_at: string;
+  /** The name this gift was made under, and who it was offered for, when the site sent them. */
+  given_name?: string | null;
+  sevak_name?: string | null;
 }
+
+/** One name this phone number has given under (GET /api/people/:id/names). */
+interface GivenName {
+  name: string;
+  is_primary: boolean;
+  donation_count: number;
+  donation_total: number;
+}
+
+const nameKey = (n: string | null | undefined) => (n ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 
 interface Subscription {
   id: string;
@@ -206,9 +219,15 @@ export default function PersonProfilePage({ params }: PageProps<"/people/[id]">)
   const [syncing, setSyncing] = useState(false);
   const [syncNote, setSyncNote] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [tab, setTab] = useState<string>("donations");
+  const [names, setNames] = useState<GivenName[]>([]);
 
   const load = () => {
     setLoading(true);
+    // Every name this number has given under. Extra, so a failure only leaves the list out.
+    apiClient
+      .get<{ names: GivenName[] }>(`/api/people/${id}/names`)
+      .then((r) => setNames(r.names ?? []))
+      .catch(() => setNames([]));
     apiClient
       .get<Profile>(`/api/people/${id}/profile`)
       .then(setProfile)
@@ -354,7 +373,25 @@ export default function PersonProfilePage({ params }: PageProps<"/people/[id]">)
           of the record rather than only in the edit form: somebody reading the
           page should know the spelling is contested before they read it out on
           a call. */}
-      {person.name_alt && (
+      {/* One number, several names: usually a family sharing a phone. Each gift keeps the name it was made
+          under (the "Name used" column), so nobody has to pick one - the caller asks who they are speaking to. */}
+      {names.length > 1 && (
+        <Alert tone="info" title={`This number has given under ${names.length} names`}>
+          <span className="mt-1 flex flex-wrap gap-1.5">
+            {names.map((n) => (
+              <Badge key={n.name} tone={n.is_primary ? "brand" : "neutral"}>
+                {n.name}
+                {n.donation_count > 0 ? ` · ${n.donation_count} · ${currency(n.donation_total)}` : ""}
+                {n.is_primary ? " · profile name" : ""}
+              </Badge>
+            ))}
+          </span>
+          <span className="mt-1.5 block text-xs">Ask who you are speaking to. Each donation below shows the name it was made under.</span>
+        </Alert>
+      )}
+
+      {/* A real disagreement about the spelling - not just another family member's name, which the list above shows. */}
+      {person.name_alt && !names.some((n) => nameKey(n.name) === nameKey(person.name_alt)) && (
         <Alert tone="warn" title="Name does not match">
           <strong>{person.name_alt_source === "annadan" ? "Annadan" : "The donation site"}</strong> has{" "}
           <strong>{person.name_alt}</strong>. Pick the right one in Edit profile.
@@ -475,6 +512,7 @@ export default function PersonProfilePage({ params }: PageProps<"/people/[id]">)
         <TableShell>
           <Thead>
             <Th align="right">Amount</Th>
+            <Th>Name used</Th>
             <Th>Purpose</Th>
             <Th>Type</Th>
             <Th>Date</Th>
@@ -487,6 +525,16 @@ export default function PersonProfilePage({ params }: PageProps<"/people/[id]">)
                 <tr key={d.id}>
                   <Td align="right">
                     <MoneyCell value={d.amount} />
+                  </Td>
+                  <Td>
+                    {d.given_name ? (
+                      <span className={nameKey(d.given_name) === nameKey(person.name) ? "text-ink-muted" : "font-medium text-ink"}>{d.given_name}</span>
+                    ) : (
+                      <span className="text-ink-faint">Not recorded</span>
+                    )}
+                    {d.sevak_name && nameKey(d.sevak_name) !== nameKey(d.given_name) && (
+                      <span className="block text-xs text-ink-muted">for {d.sevak_name}</span>
+                    )}
                   </Td>
                   <Td className="capitalize">{d.purpose.replace("_", " ")}</Td>
                   <Td className="capitalize">{d.type.replace("-", " ")}</Td>
@@ -542,7 +590,7 @@ export default function PersonProfilePage({ params }: PageProps<"/people/[id]">)
           ) : (
             <Tbody hoverable={false}>
               <tr>
-                <Td colSpan={6}>
+                <Td colSpan={7}>
                   <EmptyState
                     icon="rupee"
                     title="No donations yet"
@@ -780,13 +828,14 @@ function ProfileSkeleton() {
       <TableShell>
         <Thead>
           <Th align="right">Amount</Th>
+          <Th>Name used</Th>
           <Th>Purpose</Th>
           <Th>Type</Th>
           <Th>Date</Th>
           <Th>Receipt</Th>
           <Th align="right">Action</Th>
         </Thead>
-        <SkeletonRows rows={6} cols={6} />
+        <SkeletonRows rows={6} cols={7} />
       </TableShell>
     </div>
   );

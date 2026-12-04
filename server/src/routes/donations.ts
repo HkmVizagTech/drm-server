@@ -403,6 +403,8 @@ async function exportDonationsFile(
         { header: 'Receipt no', value: (r) => r.receipt_number },
         { header: 'Date', value: (r) => r.created_at, kind: 'datetime' },
         { header: 'Donor name', value: (r) => r.donor_name },
+        // The name this gift was made under: a family sharing one number gives under several names.
+        { header: 'Name used', value: (r) => r.given_name || r.donor_name },
         { header: 'Phone', value: (r) => r.donor_phone, kind: 'phone' },
         { header: 'Amount', value: (r) => r.amount, kind: 'money' },
         { header: 'Purpose', value: (r) => r.display_purpose },
