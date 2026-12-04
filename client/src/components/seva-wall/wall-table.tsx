@@ -1587,10 +1587,6 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
         </>
       }
     >
-      <p className="mb-4 text-sm text-ink-muted">
-        For a donation DRM does not have. It joins the print list and changes nothing else - no donation, receipt or
-        total is created.
-      </p>
       {error && (
         <div className="mb-4">
           <Alert tone="danger">{error}</Alert>
