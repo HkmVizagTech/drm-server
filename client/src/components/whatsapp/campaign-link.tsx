@@ -1,8 +1,8 @@
 "use client";
 
 // Donations that came through a campaign's donate link: the link carries utm_campaign (the campaign's "link tag",
-// e.g. "ekd"), the website forwards it to DRM on the donation, and the server counts the tagged donations from the
-// campaign's first send until the next campaign with the same tag (services/waCampaigns.ts). An admin can change
+// e.g. "ekd"), the website forwards it to DRM on the donation, and the server counts the tagged donations on the
+// campaign's day: from its first send until midnight (services/waCampaigns.ts). An admin can change
 // the tag; the suggestions are the tags seen on donations in the week after the campaign went out.
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
@@ -75,8 +75,7 @@ export function CampaignLink({ id, name, onChanged }: { id: string; name: string
           {link?.tag ? (
             <p className="mt-0.5 text-sm text-ink-muted">
               Donations whose link carried <span className="font-mono text-ink">utm_campaign={link.tag}</span>
-              {link.tag_set ? "" : " (the template name)"}, from {dateTime(link.from)} until{" "}
-              {new Date(link.until).getFullYear() > 9000 ? "now" : dateTime(link.until)}.
+              {link.tag_set ? "" : " (the template name)"}, on the campaign day: from {dateTime(link.from)} until midnight.
             </p>
           ) : (
             <p className="mt-0.5 text-sm text-ink-muted">This campaign is marked as having no donate link.</p>

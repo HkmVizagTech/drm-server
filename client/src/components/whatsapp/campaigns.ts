@@ -67,9 +67,6 @@ export interface CampaignPerson {
   walk_in?: boolean;
 }
 
-/** Days after a message in which a donation counts for the campaign (the server's GIFT_DAYS). */
-export const GIFT_DAYS = 7;
-
 /** Messages WhatsApp accepted: everything except the failed ones. */
 export const accepted = (c: CampaignSummary) => c.sent - c.failed;
 /** Whether anyone answered Yes or No, so the invitation parts are worth showing. */

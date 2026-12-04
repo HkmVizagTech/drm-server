@@ -1,7 +1,8 @@
 "use client";
 
 // WhatsApp campaigns: each run sent from the WhatsApp CRM, one row per run (a big list goes out in parts and the
-// server counts them together), with what happened to the messages and who gave afterwards. Open one for the people.
+// server counts them together), with what happened to the messages and the money given through the campaign's UTM link.
+// Open one for the people.
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -9,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api";
 import { currency, dateTime, istToday, number } from "@/lib/format";
 import { Alert, Button, Card, EmptyState, PageHeader, Skeleton, TableShell, Tbody, Td, Th, Thead } from "@/components/ui";
-import { accepted, type CampaignSummary, downloadCsv, GIFT_DAYS, hasAnswers, pct } from "@/components/whatsapp/campaigns";
+import { accepted, type CampaignSummary, downloadCsv, hasAnswers, pct } from "@/components/whatsapp/campaigns";
 
 function Cleanup() {
   const [c, setC] = useState<{ total: number; not_on_whatsapp: number; opted_out: number } | null>(null);
@@ -78,8 +79,7 @@ export default function WhatsAppCampaignsPage() {
                 <Th align="right">Delivered</Th>
                 <Th align="right">Read</Th>
                 <Th align="right">Failed</Th>
-                <Th align="right">Via link</Th>
-                <Th align="right">Gave in {GIFT_DAYS} days</Th>
+                <Th align="right">Donations (UTM)</Th>
                 {answers && <Th align="right">Coming</Th>}
               </Thead>
               <Tbody>
@@ -111,15 +111,11 @@ export default function WhatsAppCampaignsPage() {
                       {c.link?.tag ? (
                         <>
                           <span className="font-semibold tabular-nums text-good">{currency(c.link.raised)}</span>
-                          <div className="text-xs text-ink-muted">{number(c.link.donations)} via “{c.link.tag}”</div>
+                          <div className="text-xs text-ink-muted">{number(c.link.donations)} donation{c.link.donations === 1 ? "" : "s"} · utm “{c.link.tag}”</div>
                         </>
                       ) : (
                         <span className="text-ink-faint">No link</span>
                       )}
-                    </Td>
-                    <Td align="right">
-                      <span className="font-semibold tabular-nums text-ink">{currency(c.raised)}</span>
-                      <div className="text-xs text-ink-muted">{number(c.donors)} donor{c.donors === 1 ? "" : "s"}</div>
                     </Td>
                     {answers && (
                       <Td align="right">

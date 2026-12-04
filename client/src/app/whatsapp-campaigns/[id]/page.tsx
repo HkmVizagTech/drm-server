@@ -1,6 +1,7 @@
 "use client";
 
-// One WhatsApp campaign run: what happened to the messages, why some failed, who gave afterwards and, for an
+// One WhatsApp campaign run: what happened to the messages, why some failed, the money given through its UTM
+// link and, for an
 // invitation, who is coming and who came. The people list is loaded a tab at a time from the server (a campaign
 // can go to 20,000+ numbers); the export has everyone in the tab.
 
@@ -14,7 +15,7 @@ import {
 } from "@/components/ui";
 import { CampaignLink } from "@/components/whatsapp/campaign-link";
 import {
-  accepted, type CampaignPerson, type CampaignSummary, downloadCsv, FAIL_REASONS, GIFT_DAYS, hasAnswers, pct,
+  accepted, type CampaignPerson, type CampaignSummary, downloadCsv, FAIL_REASONS, hasAnswers, pct,
 } from "@/components/whatsapp/campaigns";
 
 type Tab =
@@ -94,7 +95,6 @@ export default function CampaignPage() {
         ]
       : []),
     { key: "all", label: "Everyone", count: c.sent },
-    { key: "gave", label: "Gave", count: c.donors },
     { key: "read", label: "Read", count: c.read },
     { key: "delivered", label: "Delivered", count: c.delivered },
     { key: "pending", label: "Not delivered yet", count: c.pending },
@@ -134,7 +134,12 @@ export default function CampaignPage() {
         <StatTile label="Delivered" value={number(c.delivered)} sub={`${pct(c.delivered, c.sent)} of recipients`} />
         <StatTile label="Read" value={number(c.read)} sub={`${pct(c.read, c.delivered)} of delivered`} accent="good" />
         <StatTile label="Failed" value={number(c.failed)} sub={`${pct(c.failed, c.sent)} of recipients`} accent={c.failed ? "danger" : "default"} />
-        <StatTile label={`Gave in ${GIFT_DAYS} days`} value={currency(c.raised)} sub={`${number(c.donors)} donor${c.donors === 1 ? "" : "s"}`} accent="good" />
+        <StatTile
+          label="Donations (UTM)"
+          value={c.link?.tag ? currency(c.link.raised) : "-"}
+          sub={c.link?.tag ? `${number(c.link.donations)} via utm “${c.link.tag}”` : "No link"}
+          accent="good"
+        />
       </div>
 
       {invitation && (
@@ -197,7 +202,6 @@ export default function CampaignPage() {
                 <Th>Phone</Th>
                 <Th>Message</Th>
                 {invitation && <Th>Answer</Th>}
-                <Th align="right">Gave</Th>
                 <Th>{""}</Th>
               </Thead>
               <Tbody>
@@ -212,7 +216,6 @@ export default function CampaignPage() {
                         {p.came_at && <Badge tone="brand" dot>Came</Badge>}
                       </Td>
                     )}
-                    <Td align="right" className="tabular-nums">{p.gave ? currency(p.gave) : "-"}</Td>
                     <Td align="right">
                       <Link className="text-sm font-medium text-brand-700 hover:underline" href={`/whatsapp?phone=${encodeURIComponent(p.phone)}`}>Open chat</Link>
                     </Td>

@@ -25,10 +25,11 @@
 //
 // GIVING THROUGH THE CAMPAIGN LINK
 // The donate link in a campaign carries utm_campaign (e.g. "ekd"), and both websites forward it to DRM on the
-// donation. A run's link tag is set on its page, or defaults to its template name. A tag is often reused (every
-// Ekadashi), so a run counts the tagged donations from its first send until the next run with the same tag, at
-// most LINK_MAX_DAYS. This is exact (the donor came through the link), unlike "gave within 7 days", which also
-// counts donors who gave some other way after getting the message.
+// donation. A run's link tag is set on its page, or defaults to its template name. A campaign link runs for its
+// day only, so a run counts the tagged donations from its first send until midnight (IST) of the day of its last
+// send - and never into a later run that reuses the tag (the same tag goes out every Ekadashi). This is exact (the
+// donor came through the link), unlike "gave within 7 days", which also counts donors who gave some other way
+// after getting the message.
 //
 // WHY A SEND FAILED
 // WhatsApp's error says why, and the reasons need different handling:
@@ -246,9 +247,6 @@ export async function campaignSummary(campaignId: string): Promise<CampaignSumma
 
 /* ------------------------------------------------------- the campaign link */
 
-/** The longest a run's link keeps counting, when no later run reuses its tag. */
-export const LINK_MAX_DAYS = 30;
-
 export interface LinkStats {
   /** The utm_campaign counted, lower-case; null when the run has no link. */
   tag: string | null;
@@ -264,16 +262,17 @@ export interface LinkStats {
 /** Every run with its tag and the window its link counts in (see GIVING THROUGH THE CAMPAIGN LINK). */
 const LINK_WINDOWS = `
   runs_all AS (
-    SELECT m.campaign_run AS run, MIN(m.created_at) AS first_at, MAX(m.template_name) AS tpl
+    SELECT m.campaign_run AS run, MIN(m.created_at) AS first_at, MAX(m.created_at) AS last_at, MAX(m.template_name) AS tpl
       FROM wa_messages m WHERE m.campaign_run IS NOT NULL AND m.direction = 'outbound' GROUP BY 1
   ),
   tagged AS (
-    SELECT ra.run, ra.first_at, NULLIF(lower(btrim(COALESCE(t.utm_campaign, ra.tpl, ''))), '') AS tag, (t.run IS NOT NULL) AS tag_set
+    SELECT ra.run, ra.first_at, ra.last_at, NULLIF(lower(btrim(COALESCE(t.utm_campaign, ra.tpl, ''))), '') AS tag, (t.run IS NOT NULL) AS tag_set
       FROM runs_all ra LEFT JOIN wa_campaign_tags t ON t.run = ra.run
   ),
   windows AS (
     SELECT a.run, a.tag, a.tag_set, a.first_at,
-           LEAST(a.first_at + INTERVAL '${LINK_MAX_DAYS} days',
+           -- The session runs in IST (db/pool.ts), so this is the midnight that ends the campaign's day.
+           LEAST(date_trunc('day', a.last_at) + INTERVAL '1 day',
                  COALESCE((SELECT MIN(b.first_at) FROM tagged b WHERE b.tag = a.tag AND b.first_at > a.first_at), 'infinity'::timestamptz)) AS until
       FROM tagged a
   )`;
