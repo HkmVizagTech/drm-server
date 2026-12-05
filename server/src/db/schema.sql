@@ -2823,6 +2823,8 @@ ALTER TABLE seva_wall_items ADD COLUMN IF NOT EXISTS called_at TIMESTAMPTZ;
 -- Seva wall table too, with the question, until somebody answers - or until a new
 -- picture goes in.
 ALTER TABLE seva_wall_items ADD COLUMN IF NOT EXISTS awaiting_reply_at TIMESTAMPTZ;
+-- The crate the printed brick is kept in, written by the printer (or an admin) after printing.
+ALTER TABLE seva_wall_items ADD COLUMN IF NOT EXISTS crate VARCHAR(20);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_seva_wall_manual_receipt
   ON seva_wall_items (lower(receipt_number)) WHERE donation_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_seva_wall_status ON seva_wall_items (status);

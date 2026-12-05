@@ -545,6 +545,15 @@ async function main() {
   check('moving the start day back brings it back, with its history', [fullList.rows.some((x: any) => x.ref === oldBrick), fullList.total - cutTotal], [true, 1]);
   check('nothing was removed to hide it', (await pool.query(`SELECT COUNT(*)::int AS n FROM donations`)).rows[0].n, 8);
 
+  console.log('\n--- the crate a printed brick is kept in ---');
+  check('a caller cannot set the crate', (await call('caller', 'POST', `/api/seva-wall/${added.ref}/crate`, { crate: '7' })).http, 403);
+  check('the printer sets it', (await call('printer', 'POST', `/api/seva-wall/${added.ref}/crate`, { crate: ' 12 ' })).crate, '12');
+  r = await call('printer', 'GET', '/api/seva-wall?view=print&search=12');
+  check('the printer sees it on the brick and finds the brick by it', r.rows.find((x: any) => x.ref === added.ref)?.crate, '12');
+  r = await call('admin', 'GET', '/api/seva-wall?view=all');
+  check('everyone else sees it too', r.rows.find((x: any) => x.ref === added.ref)?.crate, '12');
+  check('an admin can clear it', (await call('admin', 'POST', `/api/seva-wall/${added.ref}/crate`, { crate: '' })).crate, null);
+
   console.log('\n--- nothing was deleted ---');
   check('every step is on record, in order',
     (await pool.query(`SELECT e.action FROM seva_wall_events e JOIN seva_wall_items i ON i.id = e.item_id

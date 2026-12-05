@@ -158,7 +158,7 @@ const derivedSql = (cut = true) => `
          COALESCE(i.status, 'to_print')::text        AS status,
          i.review_note, i.reviewed_at, i.called_at, i.called_by, i.sent_at, i.sent_by, i.share_token,
          COALESCE(i.call_attempts, 0) AS call_attempts, i.last_call_outcome, i.last_call_note, i.last_call_at, i.follow_up_on,
-         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note
+         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note, i.crate
     FROM donations d
     JOIN people p ON p.id = d.person_id
     LEFT JOIN seva_wall_items i ON i.donation_id = d.id
@@ -177,7 +177,7 @@ const MANUAL = `
          i.kind::text, COALESCE(i.donated_on::timestamptz, i.created_at),
          i.priority::text, i.status::text, i.review_note, i.reviewed_at, i.called_at, i.called_by, i.sent_at, i.sent_by, i.share_token,
          i.call_attempts, i.last_call_outcome, i.last_call_note, i.last_call_at, i.follow_up_on,
-         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note
+         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note, i.crate
     FROM seva_wall_items i
    WHERE i.donation_id IS NULL`;
 
@@ -216,9 +216,9 @@ const PRIORITY_RANK = `CASE w.priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 E
 /** What a brick printer is allowed to know about a row. No contact, money or receipt. */
 function forPrinter(row: Record<string, unknown>) {
   const { ref, donor_name, honoree_name, kind, donated_at, priority, status, review_note, reviewed_at, has_image, uploaded_at,
-    has_previous_image, message_count, last_message_role, awaiting_reply } = row;
+    has_previous_image, message_count, last_message_role, awaiting_reply, crate } = row;
   return { ref, donor_name, honoree_name, kind, donated_at, priority, status, review_note, reviewed_at, has_image, uploaded_at,
-    has_previous_image, message_count, last_message_role, awaiting_reply };
+    has_previous_image, message_count, last_message_role, awaiting_reply, crate };
 }
 
 router.get('/', allow(...LOOK), async (req, res) => {
@@ -307,12 +307,12 @@ router.get('/', allow(...LOOK), async (req, res) => {
     if (search && role !== 'brick_printer') {
       vals.push(`%${search}%`);
       const n = vals.length;
-      w2.push(`(w.donor_name ILIKE $${n} OR w.honoree_name ILIKE $${n} OR w.phone ILIKE $${n} OR w.receipt_number ILIKE $${n})`);
+      w2.push(`(w.donor_name ILIKE $${n} OR w.honoree_name ILIKE $${n} OR w.phone ILIKE $${n} OR w.receipt_number ILIKE $${n} OR w.crate ILIKE $${n})`);
     } else if (search) {
       // A printer searches by name only: the phone and receipt are not theirs to see.
       vals.push(`%${search}%`);
       const n = vals.length;
-      w2.push(`(w.donor_name ILIKE $${n} OR w.honoree_name ILIKE $${n})`);
+      w2.push(`(w.donor_name ILIKE $${n} OR w.honoree_name ILIKE $${n} OR w.crate ILIKE $${n})`);
     }
     return w2;
   };
@@ -1067,6 +1067,22 @@ async function storePicture(ref: string, userId: string | undefined, mimeIn: unk
   await logEvent(pool, item.id, replaced.length ? 'replaced' : 'uploaded', userId);
   return { status: 201, body: { ref, status: 'in_review', replaced: replaced.length > 0 }, itemId: item.id };
 }
+
+// The crate the printed brick is kept in: the printer writes its number after printing (an admin can too).
+// Empty clears it.
+router.post('/:ref/crate', allow(...UPLOAD), async (req, res) => {
+  const crate = String(req.body?.crate ?? '').trim().slice(0, 20);
+  try {
+    const item = await itemFor(String(req.params.ref));
+    if (!item) return notFound(res);
+    await pool.query('UPDATE seva_wall_items SET crate = NULLIF($2, \'\'), updated_at = NOW() WHERE id = $1', [item.id, crate]);
+    await logEvent(pool, item.id, 'crate', req.user?.userId, crate || 'cleared');
+    res.json({ ref: String(req.params.ref), crate: crate || null });
+  } catch (err) {
+    console.error('seva-wall crate error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not save the crate number.' });
+  }
+});
 
 router.post('/:ref/image', allow(...UPLOAD), async (req, res) => {
   try {

@@ -60,6 +60,8 @@ type Status = "to_print" | "needs_reprint" | "in_review" | "sent";
 
 interface Row {
   ref: string;
+  /** The crate the printed brick is kept in, written by the printer after printing. */
+  crate?: string | null;
   origin?: "donation" | "manual";
   donor_name: string | null;
   honoree_name: string | null;
@@ -583,6 +585,44 @@ function Messages({ row, asking, onClose, onChanged }: { row: Row; asking: boole
   );
 }
 
+/** The crate number: the printer (or an admin) types it in after printing; saved when they leave the box or press Enter. */
+function CrateCell({ row, editable, onSaved }: { row: Row; editable: boolean; onSaved: () => void }) {
+  const [value, setValue] = useState(row.crate ?? "");
+  const [saving, setSaving] = useState(false);
+  const saved = row.crate ?? "";
+  if (!editable) return saved ? <span className="font-medium tabular-nums">{saved}</span> : <span className="text-ink-faint">-</span>;
+  async function save() {
+    const next = value.trim();
+    if (next === saved) return;
+    setSaving(true);
+    try {
+      await apiClient.post(`/api/seva-wall/${row.ref}/crate`, { crate: next });
+      toast.success(next ? `Crate ${next} saved` : "Crate cleared");
+      onSaved();
+    } catch (e) {
+      toast.error((e as Error).message);
+      setValue(saved);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <input
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => void save()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+      }}
+      disabled={saving}
+      maxLength={20}
+      placeholder="Crate"
+      aria-label={`Crate for ${row.honoree_name || row.donor_name || "brick"}`}
+      className="w-20 rounded-lg border border-line bg-surface px-2 py-1 text-sm tabular-nums focus:border-brand-500 focus:outline-none"
+    />
+  );
+}
+
 function StatusBadge({ row, waitingForReview = false }: { row: Row; waitingForReview?: boolean }) {
   switch (row.status) {
     case "to_print":
@@ -824,7 +864,7 @@ export default function WallTable({ view }: { view: WallView }) {
   const counts = data?.counts ?? {};
   const { title, subtitle } = TITLES[view];
   const showMoney = !isPrinter; // phone, amount and receipt are not the printer's to see
-  const cols = view === "print" ? (isPrinter ? 6 : 8) : view === "contact" ? 10 : 11;
+  const cols = (view === "print" ? (isPrinter ? 6 : 8) : view === "contact" ? 10 : 11) + 1; // + Crate
 
   const stageTabs = [
     { key: "", label: "All", count: (counts.to_call ?? 0) + (counts.called ?? 0) + (counts.failed ?? 0) + (counts.sent ?? 0) },
@@ -1028,6 +1068,11 @@ export default function WallTable({ view }: { view: WallView }) {
             </span>
             {r.origin === "manual" && <Badge tone="neutral">{r.devotee_name ? `Added by ${r.devotee_name}` : "Added by hand"}</Badge>}
           </div>
+          {(canUpload || r.crate) && (
+            <div className="mt-1.5 flex items-center gap-2 text-[0.8125rem] text-ink-muted">
+              Crate <CrateCell key={`${r.ref}:${r.crate ?? ""}`} row={r} editable={canUpload} onSaved={() => void load()} />
+            </div>
+          )}
           {showMoney && (r.phone || r.receipt_number) && (
             <p className="mt-1.5 text-[0.8125rem] text-ink-muted">
               {r.phone && <span className="tabular-nums">{r.phone}</span>}
@@ -1177,7 +1222,7 @@ export default function WallTable({ view }: { view: WallView }) {
           <SearchInput
             value={search}
             onChange={setSearch}
-            placeholder={isPrinter ? "Search name" : "Search name, phone or receipt"}
+            placeholder={isPrinter ? "Search name or crate" : "Search name, phone, receipt or crate"}
             className="min-w-0 flex-1 sm:w-64 sm:flex-none"
           />
           <Button variant="secondary" icon="filter" className="flex-none sm:hidden" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
@@ -1303,6 +1348,7 @@ export default function WallTable({ view }: { view: WallView }) {
           {showMoney && <Th align="right">Amount</Th>}
           {showMoney && <Th>Receipt no.</Th>}
           <Th>Seva</Th>
+          <Th>Crate</Th>
           {view === "print" && isPrinter && <Th>Waiting</Th>}
           {view !== "print" && <Th>Date</Th>}
           <Th>Status</Th>
@@ -1402,6 +1448,9 @@ export default function WallTable({ view }: { view: WallView }) {
                   )}
                   <Td>
                     <Badge tone="brand">{KIND_LABEL[r.kind]}</Badge>
+                  </Td>
+                  <Td>
+                    <CrateCell key={`${r.ref}:${r.crate ?? ""}`} row={r} editable={canUpload} onSaved={() => void load()} />
                   </Td>
                   {view === "print" && isPrinter && <Td className="whitespace-nowrap">{waiting(r.donated_at)}</Td>}
                   {view !== "print" && <Td className="whitespace-nowrap">{shortDate(r.donated_at)}</Td>}
