@@ -76,6 +76,8 @@ interface Delivery {
   donation_date: string | null;
   donation_receipt: string | null;
   donation_page: string | null;
+  /** Found by a search: the gift came through the website's /donations pages (kept off the queue otherwise). */
+  from_donations_page?: boolean;
 }
 
 interface ListResponse {
@@ -576,6 +578,14 @@ export default function PrasadamPage() {
                         {siteLabel(d.source_site)}
                         {d.donation_page ? ` ${d.donation_page}` : ""}
                       </span>
+                      {d.from_donations_page && (
+                        <span
+                          className="mt-0.5 inline-block rounded bg-warn-wash px-1.5 py-0.5 text-2xs font-medium text-warn"
+                          title="Gifts through the website's /donations pages are kept off the prasadam list. This one shows because you searched for the donor."
+                        >
+                          From {d.donation_page || "/donations"} page
+                        </span>
+                      )}
                     </>
                   ) : (
                     <span className="text-xs text-ink-faint">No donation</span>

@@ -7,6 +7,10 @@ import '../src/bootTimezone';
 import pool from '../src/db/pool';
 import { runMigrations } from '../src/db/migrate';
 import { applyDonationsPageRule, undoDonationsPageRule } from '../src/services/donationsPageRule';
+import express from 'express';
+import http from 'http';
+import { generateToken } from '../src/middleware/auth';
+import prasadamRoutes from '../src/routes/prasadam';
 
 const dbName = (process.env.DATABASE_URL ?? '').split('/').pop()?.split('?')[0] ?? '';
 if (!/_test$/.test(dbName)) { console.error(`Refusing to run on "${dbName}". Use a _test database.`); process.exit(1); }
@@ -34,8 +38,8 @@ async function main() {
   const g3 = await give(mixed, '/donations');
   const g4 = await give(mixed, '/ekadashi');
   await give(other, '/pitru-paksha');
-  await give(byHand, '/ekadashi');
-  await pool.query(`INSERT INTO prasadam_deliveries (person_id, donation_id, address) VALUES ($1, $2, 'a'), ($3, $4, 'b'), ($3, $5, 'c')`, [only, g1, mixed, g3, g4]);
+  const gh = await give(byHand, '/ekadashi');
+  await pool.query(`INSERT INTO prasadam_deliveries (person_id, donation_id, address) VALUES ($1, $2, 'a'), ($3, $4, 'b'), ($3, $5, 'c'), ($6, $7, 'd')`, [only, g1, mixed, g3, g4, byHand, gh]);
 
   const r = await applyDonationsPageRule();
   check('the three /donations gifts and the one donor who had nothing else are hidden', r.donations === 3 && r.people === 1, r);
@@ -46,6 +50,24 @@ async function main() {
   const wall = (await pool.query(`SELECT COUNT(*)::int AS n FROM donations d JOIN people p ON p.id = d.person_id
      WHERE (d.hidden_at IS NULL OR d.hidden_reason = 'Given through the website /donations pages') AND (p.hidden_at IS NULL OR p.hidden_reason = 'Given through the website /donations pages')`)).rows[0].n;
   check('the brick page still sees every gift except the hand-hidden donor', wall === 5, wall);
+
+  // The prasadam screen: off the list, but found by a search, marked with its /donations page.
+  const ADMIN = '11111111-1111-1111-1111-111111111111';
+  await pool.query(`INSERT INTO users (id, name, email, password_hash, role) VALUES ($1, 'Admin', 'a@t', 'x', 'admin') ON CONFLICT DO NOTHING`, [ADMIN]);
+  const tok = generateToken({ userId: ADMIN, role: 'admin' } as never);
+  const app = express(); app.use(express.json()); app.use('/api/prasadam', prasadamRoutes);
+  const server = app.listen(0); await new Promise((ok) => server.once('listening', ok));
+  const port = (server.address() as { port: number }).port;
+  const get = (path: string) => new Promise<any>((ok, bad) => http.get({ port, path, headers: { authorization: `Bearer ${tok}` } }, (res) => { let d = ''; res.on('data', (c) => (d += c)); res.on('end', () => ok(JSON.parse(d))); }).on('error', bad));
+  let pl = await get('/api/prasadam?status=all');
+  check('prasadam list: /donations parcels are not on it', pl.deliveries.map((x: any) => x.address).join() === 'c', pl.deliveries);
+  pl = await get('/api/prasadam?status=all&search=0101');
+  check('searching the donor finds their parcel, marked as from the /donations page', pl.deliveries.length === 1 && pl.deliveries[0].address === 'a' && pl.deliveries[0].from_donations_page === true && pl.deliveries[0].donation_page === '/donations', pl.deliveries);
+  pl = await get('/api/prasadam?status=all&search=Mixed');
+  check('a donor who also gave elsewhere: both parcels found, only the /donations one marked', pl.deliveries.length === 2 && pl.deliveries.filter((x: any) => x.from_donations_page).map((x: any) => x.address).join() === 'b', pl.deliveries);
+  pl = await get('/api/prasadam?status=all&search=0104');
+  check('a donor hidden by hand stays hidden even when searched', pl.deliveries.length === 0, pl.deliveries);
+  server.close();
 
   const again = await applyDonationsPageRule();
   check('running it again changes nothing', again.donations === 0 && again.people === 0, again);

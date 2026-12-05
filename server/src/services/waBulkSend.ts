@@ -8,7 +8,7 @@
 //
 // HOW IT SENDS
 // The list is kept in wa_bulk_recipients, so a send survives a restart or a deploy: whatever is still 'pending'
-// is sent when the server comes back (resumeBulkSends). Several messages go at a time (WA_BULK_CONCURRENCY, 10),
+// is sent when the server comes back (resumeBulkSends). Many messages are in flight at once (WA_BULK_CONCURRENCY, 25),
 // and the header picture goes as a public link when storage has one, so nothing is uploaded per message.
 // Numbers that asked to stop WhatsApp messages, or are marked do-not-call, are left off when the list is made.
 // When the last 25 messages all fail, the send pauses itself with the reason - a template Meta paused or a
@@ -32,9 +32,10 @@ import {
 } from './whatsappChat';
 
 export const BULK_MAX = 20000;
-const BATCH = 40;
+const BATCH = 200;
+const CAMPAIGN_CHUNK = 400;
 const STOP_AFTER_FAILS = 25;
-const concurrency = () => Math.min(20, Math.max(1, Number(process.env.WA_BULK_CONCURRENCY) || 10));
+const concurrency = () => Math.min(50, Math.max(1, Number(process.env.WA_BULK_CONCURRENCY) || 25));
 
 export interface BulkRecipientInput { phone: string; name?: string | null; params?: string[] }
 export interface BulkFile { bytes: Buffer; mime: string; filename: string }
@@ -277,60 +278,90 @@ export async function resumeBulkSends(): Promise<void> {
 async function runBulkSend(id: string): Promise<void> {
   if (running.has(id)) return;
   running.add(id);
+  // A steady pool of senders, each taking the next number the moment its last one is answered - no waiting for
+  // the slowest message of a batch. Flaxxa answers each message in about 2 seconds, so the speed is how many are
+  // in flight at once (WA_BULK_CONCURRENCY).
+  type Row = { id: string; phone: string; name: string | null; params: string[] };
   let failsInRow = 0;
+  let lastError = '';
+  let stop = false;
+  const buffer: Row[] = [];
+  const inFlight = new Set<string>();
+  let refilling: Promise<void> | null = null;
+  const sent: CampaignSend[] = [];
+  let flushing: Promise<void> = Promise.resolve();
   try {
     const s = await loadSend(id);
     if (!s) return;
     const file = await mediaOf(s);
-    for (;;) {
-      const st = (await pool.query(`SELECT status FROM wa_bulk_sends WHERE id = $1`, [id])).rows[0]?.status;
-      if (st !== 'sending') return;
-      const batch = (await pool.query(
-        `SELECT id, phone, name, params FROM wa_bulk_recipients WHERE send_id = $1 AND status = 'pending' ORDER BY id LIMIT ${BATCH}`,
-        [id]
-      )).rows as { id: string; phone: string; name: string | null; params: string[] }[];
-      if (!batch.length) {
-        await pool.query(`UPDATE wa_bulk_sends SET status = 'done', finished_at = NOW() WHERE id = $1 AND status = 'sending'`, [id]);
-        return;
-      }
-      const sent: CampaignSend[] = [];
-      let lastError = '';
-      const queue = [...batch];
-      await Promise.all(Array.from({ length: concurrency() }, async () => {
-        for (let row = queue.shift(); row; row = queue.shift()) {
-          let r: Awaited<ReturnType<typeof sendOne>>;
-          try {
-            r = await sendOne(s, file, row.phone, row.params);
-          } catch (e) {
-            r = { ok: false, detail: (e as Error).message.slice(0, 200) };
-          }
-          if (r.ok) {
-            failsInRow = 0;
-            await pool.query(`UPDATE wa_bulk_recipients SET status = 'sent', wamid = $2, sent_at = NOW(), error = NULL WHERE id = $1`, [row.id, r.wamid]);
-            sent.push({ phone: row.phone, name: row.name, wamid: r.wamid, sentAt: new Date(), body: fillBody(s.template_body, row.params), status: 'sent' });
-          } else {
-            failsInRow++;
-            lastError = r.detail;
-            await pool.query(`UPDATE wa_bulk_recipients SET status = 'failed', error = $2, sent_at = NOW() WHERE id = $1`, [row.id, String(r.detail ?? '').slice(0, 300)]);
-          }
+    const campaign = { id: s.campaign_id, name: s.name, template: s.template_name, media: s.media_key ? { key: s.media_key, mime: s.media_mime ?? 'image/jpeg' } : null };
+    // Keep what went out in the donors' chats, a few hundred at a time.
+    const flush = (all = false) => {
+      if (!sent.length || (!all && sent.length < 100)) return flushing;
+      const part = sent.splice(0, sent.length);
+      flushing = flushing.then(async () => {
+        for (let i = 0; i < part.length; i += CAMPAIGN_CHUNK) {
+          await recordCampaignSends(campaign, part.slice(i, i + CAMPAIGN_CHUNK)).catch((e) => console.error('[wa-bulk] could not keep sends in chats:', (e as Error).message));
         }
-      }));
-      if (sent.length) {
-        await recordCampaignSends(
-          { id: s.campaign_id, name: s.name, template: s.template_name, media: s.media_key ? { key: s.media_key, mime: s.media_mime ?? 'image/jpeg' } : null },
-          sent
-        ).catch((e) => console.error('[wa-bulk] could not keep sends in chats:', (e as Error).message));
+      });
+      return flushing;
+    };
+    const refill = async () => {
+      const st = (await pool.query(`SELECT status FROM wa_bulk_sends WHERE id = $1`, [id])).rows[0]?.status;
+      if (st !== 'sending') { stop = true; return; }
+      const rows = (await pool.query(
+        `SELECT id, phone, name, params FROM wa_bulk_recipients
+          WHERE send_id = $1 AND status = 'pending' AND NOT (id::text = ANY($2::text[]))
+          ORDER BY id LIMIT ${BATCH}`,
+        [id, [...inFlight]]
+      )).rows as Row[];
+      buffer.push(...rows);
+    };
+    const next = async (): Promise<Row | null> => {
+      while (!stop) {
+        const row = buffer.shift();
+        if (row) { inFlight.add(String(row.id)); return row; }
+        if (!refilling) refilling = refill().finally(() => { refilling = null; });
+        await refilling;
+        if (!buffer.length) return null;
       }
-      if (failsInRow >= STOP_AFTER_FAILS) {
-        await pool.query(
-          `UPDATE wa_bulk_sends SET status = 'paused', note = $2 WHERE id = $1 AND status = 'sending'`,
-          [id, `Paused by itself: the last ${failsInRow} messages all failed (${lastError || 'no reason given'}). Fix that, then press Resume.`]
-        );
-        return;
+      return null;
+    };
+    await Promise.all(Array.from({ length: concurrency() }, async () => {
+      for (let row = await next(); row; row = await next()) {
+        let r: Awaited<ReturnType<typeof sendOne>>;
+        try {
+          r = await sendOne(s, file, row.phone, row.params);
+        } catch (e) {
+          r = { ok: false, detail: (e as Error).message.slice(0, 200) };
+        }
+        if (r.ok) {
+          failsInRow = 0;
+          await pool.query(`UPDATE wa_bulk_recipients SET status = 'sent', wamid = $2, sent_at = NOW(), error = NULL WHERE id = $1`, [row.id, r.wamid]);
+          sent.push({ phone: row.phone, name: row.name, wamid: r.wamid, sentAt: new Date(), body: fillBody(s.template_body, row.params), status: 'sent' });
+          void flush();
+        } else {
+          failsInRow++;
+          lastError = r.detail;
+          await pool.query(`UPDATE wa_bulk_recipients SET status = 'failed', error = $2, sent_at = NOW() WHERE id = $1`, [row.id, String(r.detail ?? '').slice(0, 300)]);
+          if (failsInRow >= STOP_AFTER_FAILS) stop = true;
+        }
+        inFlight.delete(String(row.id));
       }
+    }));
+    await flush(true);
+    if (failsInRow >= STOP_AFTER_FAILS) {
+      await pool.query(
+        `UPDATE wa_bulk_sends SET status = 'paused', note = $2 WHERE id = $1 AND status = 'sending'`,
+        [id, `Paused by itself: the last ${failsInRow} messages all failed (${lastError || 'no reason given'}). Fix that, then press Resume.`]
+      );
+      return;
     }
+    const left = (await pool.query(`SELECT COUNT(*)::int AS n FROM wa_bulk_recipients WHERE send_id = $1 AND status = 'pending'`, [id])).rows[0].n;
+    if (!left) await pool.query(`UPDATE wa_bulk_sends SET status = 'done', finished_at = NOW() WHERE id = $1 AND status = 'sending'`, [id]);
   } catch (e) {
     console.error('[wa-bulk] send stopped:', (e as Error).message);
+    await flushing.catch(() => undefined);
     await pool.query(`UPDATE wa_bulk_sends SET status = 'paused', note = $2 WHERE id = $1 AND status = 'sending'`, [id, `Paused by itself: ${(e as Error).message.slice(0, 200)}`]).catch(() => undefined);
   } finally {
     running.delete(id);

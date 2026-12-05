@@ -28,6 +28,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Fake WhatsApp: the template list, and every send accepted unless failAll.
 let failAll = false;
+let slow = false;
 const sentTo: string[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -41,9 +42,10 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
   }
   // The picture goes either as an upload (form) or as a public link (JSON), depending on the storage.
   const phone = init?.body instanceof FormData ? init.body.get('phone') : JSON.parse(String(init?.body ?? '{}')).phone;
-  sentTo.push(String(phone));
+  const n = sentTo.push(String(phone));
   if (failAll) return new Response(JSON.stringify({ status: 'error', message: 'Template paused (132015)' }));
-  return new Response(JSON.stringify({ status: 'success', message_id: sentTo.length, message_wamid: `wamid.T${sentTo.length}` }));
+  if (slow) await wait(200); // Flaxxa takes a while to answer each message
+  return new Response(JSON.stringify({ status: 'success', message_id: n, message_wamid: `wamid.T${n}` }));
 }) as typeof fetch;
 
 async function main() {
@@ -120,9 +122,23 @@ async function main() {
   r = await call('POST', `/api/wa-bulk/${id}/start`, {}, admin);
   check('a finished send cannot be started again', r.status === 409, r);
 
+  console.log('\n--- speed: many in flight at once ---');
+  slow = true;
+  const big = Array.from({ length: 300 }, (_, i) => ({ phone: `96000${String(i).padStart(5, '0')}`, params: ['x', '5th'] }));
+  r = await call('POST', '/api/wa-bulk', { name: 'Fast', template: 'invite', language: 'en', recipients: big, file: pic }, admin);
+  const fast = r.body.id;
+  const t0 = Date.now();
+  await call('POST', `/api/wa-bulk/${fast}/start`, {}, admin);
+  for (let i = 0; i < 200; i++) { r = await call('GET', `/api/wa-bulk/${fast}`, undefined, admin); if (r.body.status === 'done') break; await wait(100); }
+  const secs = (Date.now() - t0) / 1000;
+  check(`300 messages at 0.2 s each finish in a few seconds, not a minute (${secs.toFixed(1)} s)`, r.body.status === 'done' && r.body.sent === 300 && secs < 15, { secs, b: r.body });
+  const kept = await pool.query(`SELECT COUNT(*)::int AS n FROM wa_messages WHERE campaign_id = (SELECT campaign_id FROM wa_bulk_sends WHERE id = $1)`, [fast]);
+  check('every one of them is kept in the chats, once', kept.rows[0].n === 300, kept.rows);
+  slow = false;
+
   console.log('\n--- when WhatsApp refuses ---');
   failAll = true;
-  const many = Array.from({ length: 60 }, (_, i) => ({ phone: `97000000${String(i).padStart(2, '0')}`, params: ['x', '5th'] }));
+  const many = Array.from({ length: 200 }, (_, i) => ({ phone: `97000000${String(i).padStart(2, '0')}`, params: ['x', '5th'] }));
   r = await call('POST', '/api/wa-bulk', { name: 'Broken', template: 'invite', language: 'en', recipients: many, file: pic }, admin);
   const bad = r.body.id;
   await call('POST', `/api/wa-bulk/${bad}/start`, {}, admin);

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { DONATIONS_PAGE_REASON } from '../services/donationsPageRule';
 import pool from '../db/pool';
 import { authenticate } from '../middleware/auth';
 import { canonPageSql, groupPredicateSql, isPageGroup } from '../utils/pageGroups';
@@ -44,12 +45,23 @@ interface Filters {
   next: number;
 }
 
+/** Not hidden, or hidden only because the gift came through the /donations pages. */
+const HIDDEN_OK = (alias: string) => `(${alias}.hidden_at IS NULL OR ${alias}.hidden_reason = '${DONATIONS_PAGE_REASON}')`;
+
 function buildFilters(q: Record<string, unknown>, startIdx = 1): Filters {
   const conditions: string[] = [];
   const values: unknown[] = [];
   let idx = startIdx;
-  // Prasadam for a hidden gift (a /donations one, donationsPageRule.ts) or a hidden donor is not on the queue.
-  conditions.push(`p.hidden_at IS NULL AND (dn.id IS NULL OR dn.hidden_at IS NULL)`);
+  // Prasadam for a gift through the website's /donations pages (hidden across DRM, donationsPageRule.ts) stays off
+  // the queue - until someone searches for the donor by name, phone or tracking number: then it shows, marked with
+  // its /donations page, so a donor who rings about their prasadam is always found. Anything hidden by hand stays
+  // hidden even then.
+  const searching = typeof q.search === 'string' && q.search.trim() !== '';
+  conditions.push(
+    searching
+      ? `${HIDDEN_OK('p')} AND (dn.id IS NULL OR ${HIDDEN_OK('dn')})`
+      : `p.hidden_at IS NULL AND (dn.id IS NULL OR dn.hidden_at IS NULL)`
+  );
 
   const status = typeof q.status === 'string' ? q.status : '';
   if (status && status !== 'all') {
@@ -177,7 +189,9 @@ const SELECT_COLUMNS = `
   ${displayPurposeSql('dn.purpose', 'dn.source_page')} AS donation_purpose,
   dn.created_at    AS donation_date,
   dn.receipt_number AS donation_receipt,
-  ${canonPageSql('dn.source_page')} AS donation_page`;
+  ${canonPageSql('dn.source_page')} AS donation_page,
+  -- Shown only when searched for: the gift came through the website's /donations pages.
+  (dn.hidden_reason = '${DONATIONS_PAGE_REASON}' OR p.hidden_reason = '${DONATIONS_PAGE_REASON}') AS from_donations_page`;
 
 const FROM_JOINS = `
   FROM prasadam_deliveries d
@@ -756,7 +770,7 @@ router.post('/import/preview', async (req, res) => {
       `SELECT ${SELECT_COLUMNS}, regexp_replace(p.phone, '\\D', '', 'g') AS phone_digits
        ${FROM_JOINS}
        WHERE d.status <> 'delivered'
-         AND p.hidden_at IS NULL AND (dn.id IS NULL OR dn.hidden_at IS NULL)
+         AND ${HIDDEN_OK('p')} AND (dn.id IS NULL OR ${HIDDEN_OK('dn')})
          AND right(regexp_replace(p.phone, '\\D', '', 'g'), 10) = ANY($1::text[])
        ORDER BY d.created_at DESC`,
       [phones]
