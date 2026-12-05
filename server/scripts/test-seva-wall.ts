@@ -552,6 +552,9 @@ async function main() {
   check('the printer sees it on the brick and finds the brick by it', r.rows.find((x: any) => x.ref === added.ref)?.crate, '12');
   r = await call('admin', 'GET', '/api/seva-wall?view=all');
   check('everyone else sees it too', r.rows.find((x: any) => x.ref === added.ref)?.crate, '12');
+  check('a crate that is not letters and numbers is refused', (await call('printer', 'POST', `/api/seva-wall/${added.ref}/crate`, { crate: '<12>' })).http, 400);
+  check('...and the crate stays as it was', (await pool.query(`SELECT crate FROM seva_wall_items WHERE id = $1 OR donation_id = $1`, [added.ref])).rows[0].crate, '12');
+  check('letters are kept in capitals', (await call('admin', 'POST', `/api/seva-wall/${added.ref}/crate`, { crate: 'a3' })).crate, 'A3');
   check('an admin can clear it', (await call('admin', 'POST', `/api/seva-wall/${added.ref}/crate`, { crate: '' })).crate, null);
 
   console.log('\n--- nothing was deleted ---');

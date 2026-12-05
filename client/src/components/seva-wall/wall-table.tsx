@@ -585,41 +585,122 @@ function Messages({ row, asking, onClose, onChanged }: { row: Row; asking: boole
   );
 }
 
-/** The crate number: the printer (or an admin) types it in after printing; saved when they leave the box or press Enter. */
+/** The crate the printed brick is kept in. Not an open box on the row, so a number cannot land on the wrong brick by a
+    stray tap: the printer (or an admin) presses "Set crate", checks the brick's name in the box that opens, and saves.
+    Changing or removing a crate already set says what it was and asks again. */
 function CrateCell({ row, editable, onSaved }: { row: Row; editable: boolean; onSaved: () => void }) {
-  const [value, setValue] = useState(row.crate ?? "");
-  const [saving, setSaving] = useState(false);
+  const [open, setOpen] = useState(false);
   const saved = row.crate ?? "";
-  if (!editable) return saved ? <span className="font-medium tabular-nums">{saved}</span> : <span className="text-ink-faint">-</span>;
+  return (
+    <>
+      <span className="inline-flex items-center gap-1.5">
+        {saved ? <Badge tone="brand">Crate {saved}</Badge> : !editable && <span className="text-ink-faint">-</span>}
+        {editable && (
+          <Button size="xs" variant={saved ? "ghost" : "secondary"} onClick={() => setOpen(true)}>
+            {saved ? "Change" : "Set crate"}
+          </Button>
+        )}
+      </span>
+      {open && <CrateDialog row={row} onClose={() => setOpen(false)} onSaved={onSaved} />}
+    </>
+  );
+}
+
+const CRATE_OK = /^[A-Za-z0-9][A-Za-z0-9 \-/]{0,19}$/;
+
+function CrateDialog({ row, onClose, onSaved }: { row: Row; onClose: () => void; onSaved: () => void }) {
+  const saved = row.crate ?? "";
+  const [value, setValue] = useState(saved);
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const next = value.trim().toUpperCase();
+  const valid = next === "" || CRATE_OK.test(next);
+  const changing = !!saved && next !== saved;
+
   async function save() {
-    const next = value.trim();
-    if (next === saved) return;
+    if (!valid || next === saved || (!next && !saved)) return;
+    // Moving a brick out of a crate it is already in is asked twice: once here, once to confirm.
+    if (changing && !confirming) {
+      setConfirming(true);
+      return;
+    }
     setSaving(true);
     try {
       await apiClient.post(`/api/seva-wall/${row.ref}/crate`, { crate: next });
-      toast.success(next ? `Crate ${next} saved` : "Crate cleared");
+      toast.success(next ? `${printName(row)}: crate ${next}` : `${printName(row)}: crate removed`);
       onSaved();
+      onClose();
     } catch (e) {
       toast.error((e as Error).message);
-      setValue(saved);
     } finally {
       setSaving(false);
     }
   }
+
   return (
-    <input
-      value={value}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={() => void save()}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-      }}
-      disabled={saving}
-      maxLength={20}
-      placeholder="Crate"
-      aria-label={`Crate for ${row.honoree_name || row.donor_name || "brick"}`}
-      className="w-20 rounded-lg border border-line bg-surface px-2 py-1 text-sm tabular-nums focus:border-brand-500 focus:outline-none"
-    />
+    <Modal
+      title={saved ? "Change the crate" : "Which crate is this brick in?"}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button
+            variant={confirming ? "danger" : "primary"}
+            loading={saving}
+            disabled={!valid || next === saved || (!next && !saved)}
+            onClick={() => void save()}
+          >
+            {confirming ? (next ? `Yes, move to crate ${next}` : "Yes, remove the crate") : "Save"}
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="space-y-3 text-sm"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <div className="rounded-lg border border-line-soft bg-sunken/50 p-3">
+          <p className="text-xs text-ink-muted">Brick</p>
+          <p className="text-base font-semibold text-ink">{printName(row)}</p>
+          {row.honoree_name && row.donor_name && row.honoree_name !== row.donor_name && (
+            <p className="text-xs text-ink-muted">Donor: {row.donor_name}</p>
+          )}
+          <p className="mt-1 text-xs text-ink-muted">
+            {KIND_LABEL[row.kind]}
+            {saved ? ` · now in crate ${saved}` : " · no crate yet"}
+          </p>
+        </div>
+        <label className="block">
+          <span className="mb-1 block font-medium text-ink">Crate number</span>
+          <input
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setConfirming(false);
+            }}
+            maxLength={20}
+            inputMode="text"
+            autoComplete="off"
+            placeholder="e.g. 12"
+            className="w-40 rounded-lg border border-line bg-surface px-3 py-2 text-base tabular-nums uppercase focus:border-brand-500 focus:outline-none"
+          />
+        </label>
+        {!valid && <p className="text-xs text-red-700">Use letters and numbers only, e.g. 12 or A3.</p>}
+        {confirming && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+            {next
+              ? `This brick is in crate ${saved}. Move it to crate ${next}?`
+              : `This brick is in crate ${saved}. Remove the crate number?`}
+          </p>
+        )}
+        {saved && !confirming && (
+          <p className="text-xs text-ink-muted">To take the crate number off, empty the box and save.</p>
+        )}
+      </form>
+    </Modal>
   );
 }
 
@@ -1070,7 +1151,7 @@ export default function WallTable({ view }: { view: WallView }) {
           </div>
           {(canUpload || r.crate) && (
             <div className="mt-1.5 flex items-center gap-2 text-[0.8125rem] text-ink-muted">
-              Crate <CrateCell key={`${r.ref}:${r.crate ?? ""}`} row={r} editable={canUpload} onSaved={() => void load()} />
+              <CrateCell row={r} editable={canUpload} onSaved={() => void load()} />
             </div>
           )}
           {showMoney && (r.phone || r.receipt_number) && (
@@ -1450,7 +1531,7 @@ export default function WallTable({ view }: { view: WallView }) {
                     <Badge tone="brand">{KIND_LABEL[r.kind]}</Badge>
                   </Td>
                   <Td>
-                    <CrateCell key={`${r.ref}:${r.crate ?? ""}`} row={r} editable={canUpload} onSaved={() => void load()} />
+                    <CrateCell row={r} editable={canUpload} onSaved={() => void load()} />
                   </Td>
                   {view === "print" && isPrinter && <Td className="whitespace-nowrap">{waiting(r.donated_at)}</Td>}
                   {view !== "print" && <Td className="whitespace-nowrap">{shortDate(r.donated_at)}</Td>}

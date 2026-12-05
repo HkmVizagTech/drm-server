@@ -26,6 +26,8 @@ interface Mine {
   uploaded_at: string | null;
   image_url: string | null;
   share_url: string | null;
+  /** The crate the printed brick is kept in, once the printer has put it away. */
+  crate: string | null;
 }
 
 const KIND_WORDS: Record<Kind, string> = { brick: "Brick seva", square: "Square foot seva", mandir: "Mandir nirmana seva" };
@@ -245,16 +247,17 @@ export default function DevoteeAddRecordPage() {
           <Th>Receipt no.</Th>
           <Th>Added</Th>
           <Th>Status</Th>
+          <Th>Crate</Th>
           <Th>WhatsApp</Th>
         </Thead>
         <Tbody>
           {mine === null ? (
             <tr>
-              <td colSpan={10} className="px-4 py-8 text-center text-sm text-ink-muted">Loading…</td>
+              <td colSpan={11} className="px-4 py-8 text-center text-sm text-ink-muted">Loading…</td>
             </tr>
           ) : shown_rows.length === 0 ? (
             <tr>
-              <td colSpan={10}>
+              <td colSpan={11}>
                 <EmptyState
                   icon="box"
                   title={mine.length === 0 ? "No records yet" : "Nothing here"}
@@ -282,6 +285,7 @@ export default function DevoteeAddRecordPage() {
                   <Td>
                     <Badge tone={st.tone}>{st.label}</Badge>
                   </Td>
+                  <Td className="tabular-nums">{r.crate || <span className="text-ink-faint">-</span>}</Td>
                   <Td>
                     <WhatsAppLink row={r} />
                   </Td>

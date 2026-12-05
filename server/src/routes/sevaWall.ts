@@ -682,7 +682,7 @@ router.get('/mine', allow('devotee'), requireFeature('bricks'), async (req, res)
   try {
     const r = await pool.query(
       `SELECT i.id AS ref, i.donor_name, i.honoree_name, i.phone, i.amount::float8 AS amount, i.receipt_number,
-              i.kind::text AS kind, i.status::text AS status, i.created_at, i.share_token,
+              i.kind::text AS kind, i.status::text AS status, i.created_at, i.share_token, i.crate,
               pic.id AS picture_id, pic.r2_key, pic.uploaded_at AS picture_at
          FROM seva_wall_items i
          LEFT JOIN LATERAL (
@@ -1071,7 +1071,10 @@ async function storePicture(ref: string, userId: string | undefined, mimeIn: unk
 // The crate the printed brick is kept in: the printer writes its number after printing (an admin can too).
 // Empty clears it.
 router.post('/:ref/crate', allow(...UPLOAD), async (req, res) => {
-  const crate = String(req.body?.crate ?? '').trim().slice(0, 20);
+  const crate = String(req.body?.crate ?? '').trim().toUpperCase();
+  if (crate && !/^[A-Z0-9][A-Z0-9 \-/]{0,19}$/.test(crate)) {
+    return res.status(400).json({ error: 'Use letters and numbers only for the crate, e.g. 12 or A3.' });
+  }
   try {
     const item = await itemFor(String(req.params.ref));
     if (!item) return notFound(res);
