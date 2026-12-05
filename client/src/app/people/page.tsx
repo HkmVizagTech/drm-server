@@ -46,6 +46,8 @@ interface Person {
   lifetime_total: number;
   last_donation_at?: string | null;
   active_subscriptions: number;
+  /** Gave only through the website's /donations pages: hidden normally, found by a search. */
+  from_donations_page?: boolean;
 }
 
 interface PeopleResponse {
@@ -308,6 +310,7 @@ export default function PeoplePage() {
                       <span className="block truncate font-medium text-ink group-hover:text-brand-700">
                         {p.name}
                       </span>
+                      {p.from_donations_page && <span className="block"><span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">From /donations page</span></span>}
                       <span className="block text-xs tabular-nums text-ink-muted">
                         {p.phone}
                         {p.email ? ` · ${p.email}` : ""}

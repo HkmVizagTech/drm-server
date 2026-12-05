@@ -11,6 +11,8 @@ import express from 'express';
 import http from 'http';
 import { generateToken } from '../src/middleware/auth';
 import prasadamRoutes from '../src/routes/prasadam';
+import donationRoutes from '../src/routes/donations';
+import peopleRoutes from '../src/routes/people';
 
 const dbName = (process.env.DATABASE_URL ?? '').split('/').pop()?.split('?')[0] ?? '';
 if (!/_test$/.test(dbName)) { console.error(`Refusing to run on "${dbName}". Use a _test database.`); process.exit(1); }
@@ -55,7 +57,7 @@ async function main() {
   const ADMIN = '11111111-1111-1111-1111-111111111111';
   await pool.query(`INSERT INTO users (id, name, email, password_hash, role) VALUES ($1, 'Admin', 'a@t', 'x', 'admin') ON CONFLICT DO NOTHING`, [ADMIN]);
   const tok = generateToken({ userId: ADMIN, role: 'admin' } as never);
-  const app = express(); app.use(express.json()); app.use('/api/prasadam', prasadamRoutes);
+  const app = express(); app.use(express.json()); app.use('/api/prasadam', prasadamRoutes); app.use('/api/donations', donationRoutes); app.use('/api/people', peopleRoutes);
   const server = app.listen(0); await new Promise((ok) => server.once('listening', ok));
   const port = (server.address() as { port: number }).port;
   const get = (path: string) => new Promise<any>((ok, bad) => http.get({ port, path, headers: { authorization: `Bearer ${tok}` } }, (res) => { let d = ''; res.on('data', (c) => (d += c)); res.on('end', () => ok(JSON.parse(d))); }).on('error', bad));
@@ -67,6 +69,28 @@ async function main() {
   check('a donor who also gave elsewhere: both parcels found, only the /donations one marked', pl.deliveries.length === 2 && pl.deliveries.filter((x: any) => x.from_donations_page).map((x: any) => x.address).join() === 'b', pl.deliveries);
   pl = await get('/api/prasadam?status=all&search=0104');
   check('a donor hidden by hand stays hidden even when searched', pl.deliveries.length === 0, pl.deliveries);
+
+  // Donations and Donors screens: the /donations gifts and donors are off the list, found only by a search.
+  let dl = await get('/api/donations');
+  check('donations list: no /donations gifts', dl.total === 2 && !dl.donations.some((x: any) => x.from_donations_page), dl);
+  dl = await get('/api/donations?search=0101');
+  check('searching finds the /donations-only donor\'s gifts, marked', dl.total === 2 && dl.donations.every((x: any) => x.from_donations_page === true), dl);
+  dl = await get('/api/donations?search=Mixed');
+  check('a mixed donor: both gifts found, only the /donations one marked', dl.total === 2 && dl.donations.filter((x: any) => x.from_donations_page).length === 1, dl);
+  dl = await get('/api/donations?search=0104');
+  check('a hand-hidden donor\'s gifts stay hidden even when searched', dl.total === 0, dl);
+  let ppl = await get('/api/people');
+  check('donors list: no /donations-only donor', !ppl.people.some((x: any) => x.name === 'Only donations' || x.name === 'Hidden by hand'), ppl.people.map((x: any) => x.name));
+  const mixedRow = ppl.people.find((x: any) => x.name === 'Mixed');
+  check('the mixed donor\'s count leaves out the /donations gift', Number(mixedRow?.donation_count) === 1, mixedRow);
+  ppl = await get('/api/people?search=0101');
+  check('searching finds the /donations-only donor, marked', ppl.total === 1 && ppl.people[0].from_donations_page === true && Number(ppl.people[0].donation_count) === 2, ppl);
+  ppl = await get('/api/people?search=Mixed');
+  check('searched, the mixed donor shows both gifts and is not marked', ppl.total === 1 && Number(ppl.people[0].donation_count) === 2 && !ppl.people[0].from_donations_page, ppl);
+  ppl = await get('/api/people?search=0104');
+  check('a hand-hidden donor stays hidden even when searched', ppl.total === 0, ppl);
+  const prof = await get(`/api/people/${only}`);
+  check('the donor\'s own page lists their /donations gifts, marked', prof.donations.length === 2 && prof.donations.every((x: any) => x.from_donations_page), prof);
   server.close();
 
   const again = await applyDonationsPageRule();

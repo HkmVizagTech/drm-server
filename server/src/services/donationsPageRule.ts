@@ -54,6 +54,17 @@ export async function applyDonationsPageRule(personIds?: string[]): Promise<{ do
   return { donations: d.rowCount ?? 0, people: p.rowCount ?? 0 };
 }
 
+/* ------------------------------------------------------------ found by search
+   The Donations and Donors screens leave these out - until someone searches a name or number. Then they are
+   found, marked "From /donations page". These give the tables to read from: the live views normally, and with a
+   search the rows hidden by this rule as well (never anything hidden by hand). */
+export const donationsSource = (searching: boolean) =>
+  searching ? `(SELECT * FROM donations WHERE hidden_at IS NULL OR hidden_reason = '${DONATIONS_PAGE_REASON}')` : 'live_donations';
+export const peopleSource = (searching: boolean) =>
+  searching ? `(SELECT * FROM people WHERE hidden_at IS NULL OR hidden_reason = '${DONATIONS_PAGE_REASON}')` : 'live_people';
+/** A donor's own gifts as their profile shows them: everything but what was hidden by hand. */
+export const profileDonations = donationsSource(true);
+
 /** Bring everything this rule hid back, and stop it hiding new gifts. Anything hidden by hand stays hidden. */
 export async function undoDonationsPageRule(): Promise<{ donations: number; people: number }> {
   await pool.query(

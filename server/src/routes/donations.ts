@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { DONATIONS_PAGE_REASON, donationsSource, peopleSource } from '../services/donationsPageRule';
 import pool from '../db/pool';
 import { istDate } from '../bootTimezone';
 import { normalizeAddress, type Address } from '../utils/address';
@@ -265,12 +266,18 @@ function buildDonationFilters(q: Record<string, unknown>): DonationFilters {
    change of meaning in a field that already had one, and the consumer finds
    out from a mismatched report rather than from an error. */
 const DONATION_SELECT = `d.*, p.name AS donor_name, p.phone as donor_phone,
-              ${displayPurposeSql('d.purpose', 'd.source_page')} AS display_purpose`;
+              ${displayPurposeSql('d.purpose', 'd.source_page')} AS display_purpose,
+              (d.hidden_reason = '${DONATIONS_PAGE_REASON}') AS from_donations_page`;
 
 /* live_donations and live_people, not the tables: a donor marked hidden (and so
    their donations) is left out of the list, its count, its total and the export.
    See HIDING A DONOR WITHOUT DELETING THEM in db/schema.sql. */
 const DONATION_FROM = `FROM live_donations d JOIN live_people p ON d.person_id = p.id`;
+/** With a search, gifts through the /donations pages (hidden otherwise, donationsPageRule.ts) are found too. */
+const donationFrom = (q: Record<string, unknown>) =>
+  String(q.search ?? '').trim()
+    ? `FROM ${donationsSource(true)} d JOIN ${peopleSource(true)} p ON d.person_id = p.id`
+    : DONATION_FROM;
 
 // List donations with filters
 router.get('/', async (req, res) => {
@@ -286,12 +293,12 @@ router.get('/', async (req, res) => {
   const [data, count, sum] = await Promise.all([
     pool.query(
       `SELECT ${DONATION_SELECT}
-       ${DONATION_FROM}
+       ${donationFrom(req.query as Record<string, unknown>)}
        ${where} ORDER BY d.created_at DESC LIMIT $${idx} OFFSET $${idx + 1}`,
       [...values, limit, offset]
     ),
-    pool.query(`SELECT COUNT(*) ${DONATION_FROM} ${where}`, values),
-    pool.query(`SELECT COALESCE(SUM(d.amount), 0) AS total ${DONATION_FROM} ${where}`, values),
+    pool.query(`SELECT COUNT(*) ${donationFrom(req.query as Record<string, unknown>)} ${where}`, values),
+    pool.query(`SELECT COALESCE(SUM(d.amount), 0) AS total ${donationFrom(req.query as Record<string, unknown>)} ${where}`, values),
   ]);
 
   const total = Number(count.rows[0].count);
@@ -374,7 +381,7 @@ async function exportDonationsFile(
     const f = buildDonationFilters(req.query as Record<string, unknown>);
     const rows = await pool.query(
       `SELECT ${DONATION_SELECT}
-       ${DONATION_FROM}
+       ${donationFrom(req.query as Record<string, unknown>)}
        ${f.where} ORDER BY d.created_at DESC LIMIT ${EXPORT_ROW_CAP + 1}`,
       f.values
     );

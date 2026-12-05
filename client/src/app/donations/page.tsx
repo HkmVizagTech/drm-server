@@ -60,6 +60,8 @@ interface Donation {
   // when the stored purpose is a content-free placeholder like
   // "Donate any other Amount". The raw purpose is still available above.
   display_purpose?: string | null;
+  /** Given through the website's /donations pages: hidden normally, found by a search. */
+  from_donations_page?: boolean;
   campaign?: string | null;
   utm_source?: string | null;
   utm_medium?: string | null;
@@ -581,6 +583,7 @@ export default function DonationsPage() {
                       {d.donor_name || "—"}
                     </Link>
                     {givenAs(d) && <span className="block text-xs text-ink-muted">gave as {givenAs(d)}</span>}
+                    {d.from_donations_page && <span className="block"><span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">From /donations page</span></span>}
                     {d.donor_phone && (
                       <span className="block text-xs tabular-nums text-ink-muted">{d.donor_phone}</span>
                     )}

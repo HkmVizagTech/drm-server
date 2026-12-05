@@ -3,6 +3,7 @@
 // the Sankalpam list are the same thing.
 
 import pool from '../db/pool';
+import { profileDonations } from './donationsPageRule';
 
 const PERSON_COLS = `id, name, phone, email, COALESCE(address_city, address_area) AS city, created_at`;
 
@@ -31,23 +32,23 @@ export async function buildDonorProfile(person: { id: string } | null) {
       `SELECT COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::numeric AS total,
               COALESCE(MAX(amount), 0)::numeric AS largest, MIN(created_at) AS first_at, MAX(created_at) AS last_at,
               COALESCE(SUM(amount) FILTER (WHERE created_at >= date_trunc('year', NOW())), 0)::numeric AS this_year
-         FROM live_donations WHERE person_id = $1`,
+         FROM ${profileDonations} pdx WHERE person_id = $1`,
       [person.id]
     ),
     pool.query(
       `SELECT EXTRACT(YEAR FROM created_at)::int AS year, COUNT(*)::int AS count, SUM(amount)::numeric AS total
-         FROM live_donations WHERE person_id = $1 GROUP BY 1 ORDER BY 1 DESC LIMIT 10`,
+         FROM ${profileDonations} pdx WHERE person_id = $1 GROUP BY 1 ORDER BY 1 DESC LIMIT 10`,
       [person.id]
     ),
     pool.query(
       `SELECT COALESCE(NULLIF(TRIM(purpose), ''), 'Donation') AS purpose, COUNT(*)::int AS count, SUM(amount)::numeric AS total
-         FROM live_donations WHERE person_id = $1 GROUP BY 1 ORDER BY 3 DESC LIMIT 5`,
+         FROM ${profileDonations} pdx WHERE person_id = $1 GROUP BY 1 ORDER BY 3 DESC LIMIT 5`,
       [person.id]
     ),
     pool.query(
       `SELECT id, amount, purpose, source_page, source_site, receipt_number, created_at,
               payment_mode, payment_ref, sevak_name, source
-         FROM live_donations WHERE person_id = $1 ORDER BY created_at DESC LIMIT 500`,
+         FROM ${profileDonations} pdx WHERE person_id = $1 ORDER BY created_at DESC LIMIT 500`,
       [person.id]
     ),
     pool.query(

@@ -137,6 +137,8 @@ interface Donation {
   /** The name this gift was made under, and who it was offered for, when the site sent them. */
   given_name?: string | null;
   sevak_name?: string | null;
+  /** Given through the website's /donations pages (kept out of DRM's lists and totals). */
+  from_donations_page?: boolean;
 }
 
 /** One name this phone number has given under (GET /api/people/:id/names). */
@@ -535,6 +537,7 @@ export default function PersonProfilePage({ params }: PageProps<"/people/[id]">)
                     {d.sevak_name && nameKey(d.sevak_name) !== nameKey(d.given_name) && (
                       <span className="block text-xs text-ink-muted">for {d.sevak_name}</span>
                     )}
+                    {d.from_donations_page && <span className="block"><span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">From /donations page</span></span>}
                   </Td>
                   <Td className="capitalize">{d.purpose.replace("_", " ")}</Td>
                   <Td className="capitalize">{d.type.replace("-", " ")}</Td>

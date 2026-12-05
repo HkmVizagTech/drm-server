@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { DONATIONS_PAGE_REASON, donationsSource, peopleSource, profileDonations } from '../services/donationsPageRule';
 import pool from '../db/pool';
 import { authenticate, authorize } from '../middleware/auth';
 import { fetchDonorSnapshot, fetchDonorPage, fetchTransactionPage, configuredSites, SITE_KEYS, SiteKey, isSiteConfigured, SITE_IMPORT_MODE } from '../services/hkmvClient';
@@ -45,6 +46,8 @@ interface PeopleFilters {
 // knowing that the rows in it are not the rows they were looking at.
 function buildPeopleFilters(q: Record<string, unknown>): PeopleFilters {
   const { role, search, sort = 'recent', site, group, hide } = q;
+  // With a search, a donor's /donations gifts count here too, as they do in the rows found.
+  const gifts = donationsSource(String(search ?? '').trim() !== '');
   const conditions: string[] = [];
   const values: unknown[] = [];
   let idx = 1;
@@ -74,7 +77,7 @@ function buildPeopleFilters(q: Record<string, unknown>): PeopleFilters {
   // stays right.
   if (typeof group === 'string' && isPageGroup(group)) {
     conditions.push(
-      `EXISTS (SELECT 1 FROM live_donations dn WHERE dn.person_id = p.id
+      `EXISTS (SELECT 1 FROM ${gifts} dn WHERE dn.person_id = p.id
                  AND ${groupPredicateSql(group, 'dn.source_page', 'dn.source_site')})`
     );
   }
@@ -86,11 +89,11 @@ function buildPeopleFilters(q: Record<string, unknown>): PeopleFilters {
   //   donors         - anyone with a donation at all
   if (hide === 'donations_page') {
     conditions.push(
-      `NOT EXISTS (SELECT 1 FROM live_donations dn WHERE dn.person_id = p.id
+      `NOT EXISTS (SELECT 1 FROM ${gifts} dn WHERE dn.person_id = p.id
                      AND ${groupPredicateSql('donations', 'dn.source_page', 'dn.source_site')})`
     );
   } else if (hide === 'donors') {
-    conditions.push(`NOT EXISTS (SELECT 1 FROM live_donations dn WHERE dn.person_id = p.id)`);
+    conditions.push(`NOT EXISTS (SELECT 1 FROM ${gifts} dn WHERE dn.person_id = p.id)`);
   }
 
   return {
@@ -105,20 +108,23 @@ const PEOPLE_SELECT = `p.*,
               COALESCE(g.donation_count, 0)  AS donation_count,
               COALESCE(g.lifetime_total, 0)  AS lifetime_total,
               g.last_donation_at,
-              COALESCE(s.active_subscriptions, 0) AS active_subscriptions`;
+              COALESCE(s.active_subscriptions, 0) AS active_subscriptions,
+              (p.hidden_reason = '${DONATIONS_PAGE_REASON}') AS from_donations_page`;
 
 // live_people: a donor marked hidden is not listed, counted or exported.
-const PEOPLE_FROM = `FROM live_people p
+const peopleFrom = (searching: boolean) => `FROM ${peopleSource(searching)} p
        LEFT JOIN LATERAL (
          SELECT COUNT(*) AS donation_count,
                 SUM(amount) AS lifetime_total,
                 MAX(created_at) AS last_donation_at
-         FROM live_donations WHERE person_id = p.id
+         FROM ${donationsSource(searching)} gd WHERE gd.person_id = p.id
        ) g ON TRUE
        LEFT JOIN LATERAL (
          SELECT COUNT(*) AS active_subscriptions
          FROM subscriptions WHERE person_id = p.id AND status = 'active'
        ) s ON TRUE`;
+/** With a search, donors who gave only through the /donations pages (hidden otherwise) are found too. */
+const searchingIn = (q: Record<string, unknown>) => String(q.search ?? '').trim() !== '';
 
 // List people with filters, giving aggregates and pagination.
 //
@@ -136,13 +142,13 @@ router.get('/', async (req, res) => {
   const [data, count] = await Promise.all([
     pool.query(
       `SELECT ${PEOPLE_SELECT}
-       ${PEOPLE_FROM}
+       ${peopleFrom(searchingIn(req.query as Record<string, unknown>))}
        ${f.where}
        ORDER BY ${f.orderBy}
        LIMIT $${f.next} OFFSET $${f.next + 1}`,
       [...f.values, limit, offset]
     ),
-    pool.query(`SELECT COUNT(*) FROM live_people p ${f.where}`, f.values),
+    pool.query(`SELECT COUNT(*) FROM ${peopleSource(searchingIn(req.query as Record<string, unknown>))} p ${f.where}`, f.values),
   ]);
 
   const total = Number(count.rows[0].count);
@@ -204,7 +210,7 @@ async function exportPeopleFile(
     const f = buildPeopleFilters(req.query as Record<string, unknown>);
     const rows = await pool.query(
       `SELECT ${PEOPLE_SELECT}
-       ${PEOPLE_FROM}
+       ${peopleFrom(searchingIn(req.query as Record<string, unknown>))}
        ${f.where}
        ORDER BY ${f.orderBy}
        LIMIT ${EXPORT_ROW_CAP + 1}`,
@@ -267,7 +273,7 @@ router.get('/:id', async (req, res) => {
   const { id } = req.params;
   const [person, donations] = await Promise.all([
     pool.query('SELECT * FROM people WHERE id = $1', [id]),
-    pool.query('SELECT * FROM live_donations WHERE person_id = $1 ORDER BY created_at DESC', [id]),
+    pool.query(`SELECT *, (hidden_reason = '${DONATIONS_PAGE_REASON}') AS from_donations_page FROM ${profileDonations} pd WHERE person_id = $1 ORDER BY created_at DESC`, [id]),
   ]);
 
   if (!person.rows.length) return res.status(404).json({ error: 'Person not found' });
@@ -279,10 +285,10 @@ router.get('/:id/profile', async (req, res) => {
   const { id } = req.params;
   const [person, donations, subscriptions, deliveries, notes, yearly] = await Promise.all([
     pool.query('SELECT * FROM people WHERE id = $1', [id]),
-    pool.query('SELECT * FROM live_donations WHERE person_id = $1 ORDER BY created_at DESC', [id]),
+    pool.query(`SELECT *, (hidden_reason = '${DONATIONS_PAGE_REASON}') AS from_donations_page FROM ${profileDonations} pd WHERE person_id = $1 ORDER BY created_at DESC`, [id]),
     pool.query('SELECT * FROM subscriptions WHERE person_id = $1 ORDER BY created_at DESC', [id]),
     pool.query(`SELECT * FROM prasadam_deliveries pd WHERE pd.person_id = $1
-                  AND NOT EXISTS (SELECT 1 FROM donations hd WHERE hd.id = pd.donation_id AND hd.hidden_at IS NOT NULL)
+                  AND NOT EXISTS (SELECT 1 FROM donations hd WHERE hd.id = pd.donation_id AND hd.hidden_at IS NOT NULL AND hd.hidden_reason IS DISTINCT FROM '${DONATIONS_PAGE_REASON}')
                 ORDER BY pd.created_at DESC`, [id]),
     pool.query(
       `SELECT n.*, u.name as author_name FROM person_notes n
@@ -292,7 +298,7 @@ router.get('/:id/profile', async (req, res) => {
     ),
     pool.query(
       `SELECT date_trunc('year', created_at) as year, SUM(amount) as total, COUNT(*) as count
-       FROM live_donations WHERE person_id = $1 GROUP BY year ORDER BY year DESC`,
+       FROM ${profileDonations} yd WHERE person_id = $1 GROUP BY year ORDER BY year DESC`,
       [id]
     ),
   ]);
