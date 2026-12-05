@@ -46,7 +46,7 @@
 import pool from '../db/pool';
 
 // No apostrophes in these: they go inside a quoted SQL string. "can't" is matched as can.?t.
-const SAYS_NO = String.raw`^\s*(no|n|nahi|nahin|not|sorry|unable|cannot|can.?t|cant|won.?t|లేదు|కాదు|రాలేను|रहने दो)(\W|$)|not (coming|able|attending|possible)|can.?not (come|attend|make)|can.?t (come|attend|make)|won.?t (come|be)|will not (come|be|attend)|unable to (come|attend)|రాలేను|नहीं`;
+const SAYS_NO = String.raw`^\s*(no|n|nahi|nahin|not|sorry|unable|cannot|can.?t|cant|won.?t|లేదు|కాదు|రాలేను|रहने दो)(\W|$)|not (coming|able|attending|possible)|can.?not (come|attend|make)|can.?t (come|attend|make)|won.?t (come|be)|will not (come|be|attend)|unable to (come|attend)|maybe next time|next time|రాలేను|नहीं`;
 const SAYS_YES = String.raw`^\s*(yes|y|haan|ha|han|ok|okay|sure|coming|attending|interested|అవును|వస్తాను|హా|हाँ|हां)(\W|$)|will come|will attend|will be there|i.?m coming|am coming|we.?re coming|are coming|వస్తాను|వస్తాము|आऊंगा|आएंगे`;
 const TYPED_ANSWER = String.raw`^\s*(yes|no|haan|nahi)\W*$`;
 
