@@ -175,7 +175,11 @@ async function main() {
   for (const [who, page] of [[J, '/Donations/'], [K, 'donations/janmashtami2']] as const) {
     await pool.query(`INSERT INTO donations (person_id, amount, type, purpose, payment_mode, source, source_site, source_page, created_at) VALUES ($1, 400, 'one-time', 'general', 'upi', 'website', 'hkmv', $2, NOW() - INTERVAL '150 days'), ($1, 400, 'one-time', 'general', 'upi', 'website', 'hkmv', $2, NOW() - INTERVAL '100 days')`, [who, page]);
   }
+  // Mohan gave once on /donations, then last on /ekadashi: still left out - once through /donations is enough.
+  const M = await p('Mohan', '9000000022');
+  await pool.query(`INSERT INTO donations (person_id, amount, type, purpose, payment_mode, source, source_site, source_page, created_at) VALUES ($1, 400, 'one-time', 'general', 'upi', 'website', 'hkmv', '/donations', NOW() - INTERVAL '150 days'), ($1, 400, 'one-time', 'general', 'upi', 'website', 'hkmv', '/ekadashi', NOW() - INTERVAL '100 days')`, [M]);
   r = await call('GET', '/api/donor-care/stopped', undefined, admin);
+  check('a donor who gave even once on /donations is not listed, whatever their last gift', !r.body.rows.some((x: any) => x.name === 'Mohan'), r.body.rows.map((x: any) => x.name));
   check('donors from /donations and /donations/* are not listed', !r.body.rows.some((x: any) => x.name === 'Janaki' || x.name === 'Kamal') && !r.body.sources.some((x: any) => /^\/donations/.test(x.page ?? '')), r.body);
   r = await call('GET', '/api/donor-care/summary', undefined, admin);
   check('nor counted on the cards', r.body.lists.stopped.to_call === 1, r.body.lists);

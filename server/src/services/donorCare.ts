@@ -131,8 +131,13 @@ export interface CareRow {
 /** A page as one spelling: "donations", "/donations/" and "/Donations" are the same page. */
 const PAGE = (col: string) => `NULLIF('/' || btrim(lower(btrim(COALESCE(${col}, ''))), '/'), '/')`;
 
-/** The last gift came from the website's /donations page or a page under it: left out of every Donor care list. */
-const FROM_DONATIONS_PAGE = `COALESCE(base.last_page = '/donations' OR base.last_page LIKE '/donations/%', FALSE)`;
+/** The donor has given even once through the website's /donations page or a page under it (/donations/janmashtami2
+ *  ...): left out of every Donor care list, whatever their other gifts came through. */
+const FROM_DONATIONS_PAGE = `EXISTS (
+  SELECT 1 FROM live_donations dx
+   WHERE dx.person_id = base.person_id
+     AND (${PAGE('dx.source_page')} = '/donations' OR ${PAGE('dx.source_page')} LIKE '/donations/%')
+)`;
 
 /** Narrow a list to the donors whose last gift came from one site and/or page. */
 export interface SourceFilter { site?: string; page?: string }
@@ -216,7 +221,7 @@ function listSql(list: CareList): string {
                   WHEN outcome = 'call_later' THEN 'later'
                   ELSE 'to_call' END AS tab
         FROM base
-       -- Donors whose last gift came through the website's general /donations pages (/donations,
+       -- Donors who have given even once through the website's general /donations pages (/donations,
        -- /donations/janmashtami2 ...) are not called from Donor care.
        WHERE NOT ${FROM_DONATIONS_PAGE}
     )`;
