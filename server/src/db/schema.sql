@@ -2988,12 +2988,20 @@ ALTER TABLE people ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS hidden_reason VARCHAR(200);
 CREATE INDEX IF NOT EXISTS idx_people_hidden ON people(id) WHERE hidden_at IS NOT NULL;
 
+/* A single donation can be hidden the same way (services/donationsPageRule.ts hides the ones made through the
+   website's /donations pages). It stays in the table with its receipt; only the working screens stop showing it,
+   and clearing hidden_at brings it back. */
+ALTER TABLE donations ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
+ALTER TABLE donations ADD COLUMN IF NOT EXISTS hidden_reason VARCHAR(200);
+CREATE INDEX IF NOT EXISTS idx_donations_hidden ON donations(person_id) WHERE hidden_at IS NOT NULL;
+
 CREATE OR REPLACE VIEW live_people AS
   SELECT * FROM people WHERE hidden_at IS NULL;
 
 CREATE OR REPLACE VIEW live_donations AS
   SELECT d.* FROM donations d
-   WHERE NOT EXISTS (SELECT 1 FROM people hp WHERE hp.id = d.person_id AND hp.hidden_at IS NOT NULL);
+   WHERE d.hidden_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM people hp WHERE hp.id = d.person_id AND hp.hidden_at IS NOT NULL);
 
 /* leads.retry_hold_until: a same-day evening retry (an unanswered morning call
    comes back to the same caller that evening). The queue treats any date today

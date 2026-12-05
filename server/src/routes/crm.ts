@@ -1887,7 +1887,7 @@ router.get('/leads/:id', async (req, res) => {
             // reference added for that list; the fields that were here are unchanged.
             `SELECT id, amount, purpose, source_page, source_site, receipt_number, created_at,
                     payment_mode, payment_ref, sevak_name, given_name, source
-               FROM donations WHERE person_id = $1 ORDER BY created_at DESC LIMIT 500`,
+               FROM live_donations WHERE person_id = $1 ORDER BY created_at DESC LIMIT 500`,
             [lead.rows[0].person_id]
           )
         : Promise.resolve({ rows: [] as Record<string, unknown>[] }),

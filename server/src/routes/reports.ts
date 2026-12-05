@@ -173,7 +173,7 @@ router.get('/dashboard', async (_req, res) => {
     `),
     pool.query(`
       SELECT
-        (SELECT COUNT(*) FROM prasadam_deliveries WHERE status IN ('pending', 'packed')) AS prasadam_pending,
+        (SELECT COUNT(*) FROM prasadam_deliveries pd JOIN live_people lp ON lp.id = pd.person_id WHERE pd.status IN ('pending', 'packed') AND NOT EXISTS (SELECT 1 FROM donations hd WHERE hd.id = pd.donation_id AND hd.hidden_at IS NOT NULL)) AS prasadam_pending,
         (SELECT COUNT(*) FROM live_donations WHERE receipt_generated = false) AS receipts_pending,
         (SELECT COUNT(*) FROM events WHERE date_end >= NOW()) AS upcoming_events,
         (SELECT COUNT(*) FROM triggers WHERE status = 'pending') AS pending_triggers

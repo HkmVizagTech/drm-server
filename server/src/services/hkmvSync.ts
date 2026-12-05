@@ -17,6 +17,7 @@
 // creating duplicates.
 
 import type { PoolClient } from 'pg';
+import { applyDonationsPageRule } from './donationsPageRule';
 import pool from '../db/pool';
 import { hkmvMappers, HkmvDonation, HkmvSubscription, HkmvTransaction, SiteKey, siteDay } from './hkmvClient';
 import { addPatronForBigGift, refreshSankalpFromPerson } from './sankalpDays';
@@ -606,6 +607,8 @@ export async function upsertDonorSnapshot(
     }
 
     await client.query('COMMIT');
+    // A gift through the website's /donations pages is hidden as it arrives (services/donationsPageRule.ts).
+    await applyDonationsPageRule([personId]).catch((e) => console.error('[donations-page rule] failed:', (e as Error).message));
     return { personId, site, created, donationsSynced, subscriptionsSynced, deliveriesSynced };
   } catch (err) {
     await client.query('ROLLBACK').catch(() => undefined);

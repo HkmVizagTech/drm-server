@@ -163,7 +163,7 @@ export async function namesFor(personId: string): Promise<PersonName[]> {
        FROM person_names pn
        LEFT JOIN LATERAL (
          SELECT COUNT(*) AS n, SUM(amount) AS total
-           FROM donations dn
+           FROM live_donations dn
           WHERE dn.person_id = pn.person_id
             AND (
               -- Who the gift was from.

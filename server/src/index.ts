@@ -64,6 +64,7 @@ import waChatRoutes, { webhookRouter as waChatWebhook } from './routes/waChat';
 import donorCareRoutes from './routes/donorCare';
 import waBulkRoutes from './routes/waBulk';
 import { resumeBulkSends } from './services/waBulkSend';
+import { applyDonationsPageRule } from './services/donationsPageRule';
 import phoneAppRoutes from './routes/phoneApp';
 import unmatchedCallsRoutes from './routes/unmatchedCalls';
 import phoneDialerRoutes from './routes/phoneDialer';
@@ -435,6 +436,10 @@ async function start(): Promise<void> {
   schedulePhoneCallLinks();
   scheduleSubscriptionRefresh();
   scheduleDevoteeReminders();
+  // Gifts through the website's /donations pages stay out of the working screens (services/donationsPageRule.ts).
+  applyDonationsPageRule()
+    .then((n) => (n.donations || n.people) && console.log(`[donations-page rule] hid ${n.donations} gifts, ${n.people} donors`))
+    .catch((e) => console.error('[donations-page rule] failed:', (e as Error).message));
   // A bulk WhatsApp send that was going when the server stopped carries on where it left off.
   resumeBulkSends().catch((e) => console.error('[wa-bulk] resume failed:', (e as Error).message));
 

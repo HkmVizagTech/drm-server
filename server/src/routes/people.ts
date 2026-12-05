@@ -74,7 +74,7 @@ function buildPeopleFilters(q: Record<string, unknown>): PeopleFilters {
   // stays right.
   if (typeof group === 'string' && isPageGroup(group)) {
     conditions.push(
-      `EXISTS (SELECT 1 FROM donations dn WHERE dn.person_id = p.id
+      `EXISTS (SELECT 1 FROM live_donations dn WHERE dn.person_id = p.id
                  AND ${groupPredicateSql(group, 'dn.source_page', 'dn.source_site')})`
     );
   }
@@ -86,11 +86,11 @@ function buildPeopleFilters(q: Record<string, unknown>): PeopleFilters {
   //   donors         - anyone with a donation at all
   if (hide === 'donations_page') {
     conditions.push(
-      `NOT EXISTS (SELECT 1 FROM donations dn WHERE dn.person_id = p.id
+      `NOT EXISTS (SELECT 1 FROM live_donations dn WHERE dn.person_id = p.id
                      AND ${groupPredicateSql('donations', 'dn.source_page', 'dn.source_site')})`
     );
   } else if (hide === 'donors') {
-    conditions.push(`NOT EXISTS (SELECT 1 FROM donations dn WHERE dn.person_id = p.id)`);
+    conditions.push(`NOT EXISTS (SELECT 1 FROM live_donations dn WHERE dn.person_id = p.id)`);
   }
 
   return {
@@ -113,7 +113,7 @@ const PEOPLE_FROM = `FROM live_people p
          SELECT COUNT(*) AS donation_count,
                 SUM(amount) AS lifetime_total,
                 MAX(created_at) AS last_donation_at
-         FROM donations WHERE person_id = p.id
+         FROM live_donations WHERE person_id = p.id
        ) g ON TRUE
        LEFT JOIN LATERAL (
          SELECT COUNT(*) AS active_subscriptions
@@ -267,7 +267,7 @@ router.get('/:id', async (req, res) => {
   const { id } = req.params;
   const [person, donations] = await Promise.all([
     pool.query('SELECT * FROM people WHERE id = $1', [id]),
-    pool.query('SELECT * FROM donations WHERE person_id = $1 ORDER BY created_at DESC', [id]),
+    pool.query('SELECT * FROM live_donations WHERE person_id = $1 ORDER BY created_at DESC', [id]),
   ]);
 
   if (!person.rows.length) return res.status(404).json({ error: 'Person not found' });
@@ -279,9 +279,11 @@ router.get('/:id/profile', async (req, res) => {
   const { id } = req.params;
   const [person, donations, subscriptions, deliveries, notes, yearly] = await Promise.all([
     pool.query('SELECT * FROM people WHERE id = $1', [id]),
-    pool.query('SELECT * FROM donations WHERE person_id = $1 ORDER BY created_at DESC', [id]),
+    pool.query('SELECT * FROM live_donations WHERE person_id = $1 ORDER BY created_at DESC', [id]),
     pool.query('SELECT * FROM subscriptions WHERE person_id = $1 ORDER BY created_at DESC', [id]),
-    pool.query('SELECT * FROM prasadam_deliveries WHERE person_id = $1 ORDER BY created_at DESC', [id]),
+    pool.query(`SELECT * FROM prasadam_deliveries pd WHERE pd.person_id = $1
+                  AND NOT EXISTS (SELECT 1 FROM donations hd WHERE hd.id = pd.donation_id AND hd.hidden_at IS NOT NULL)
+                ORDER BY pd.created_at DESC`, [id]),
     pool.query(
       `SELECT n.*, u.name as author_name FROM person_notes n
        LEFT JOIN users u ON n.author_user_id = u.id
@@ -290,7 +292,7 @@ router.get('/:id/profile', async (req, res) => {
     ),
     pool.query(
       `SELECT date_trunc('year', created_at) as year, SUM(amount) as total, COUNT(*) as count
-       FROM donations WHERE person_id = $1 GROUP BY year ORDER BY year DESC`,
+       FROM live_donations WHERE person_id = $1 GROUP BY year ORDER BY year DESC`,
       [id]
     ),
   ]);

@@ -57,6 +57,7 @@ import { notify } from '../services/notifications';
 import { upsertLead, logCallForLead } from './crm';
 import { fetchDonorSnapshot, isSiteConfigured, type SiteKey } from '../services/hkmvClient';
 import { upsertDonorSnapshot } from '../services/hkmvSync';
+import { DONATIONS_PAGE_REASON } from '../services/donationsPageRule';
 import { requireFeature } from '../services/branchFeatures';
 import type { UserRole } from '../types';
 
@@ -158,10 +159,14 @@ const derivedSql = (cut = true) => `
          i.review_note, i.reviewed_at, i.called_at, i.called_by, i.sent_at, i.sent_by, i.share_token,
          COALESCE(i.call_attempts, 0) AS call_attempts, i.last_call_outcome, i.last_call_note, i.last_call_at, i.follow_up_on,
          i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note
-    FROM live_donations d
-    JOIN live_people p ON p.id = d.person_id
+    FROM donations d
+    JOIN people p ON p.id = d.person_id
     LEFT JOIN seva_wall_items i ON i.donation_id = d.id
    WHERE d.amount >= ${WALL_MIN_AMOUNT}
+     -- The wall shows /donations gifts even though the rest of DRM hides them (donationsPageRule.ts);
+     -- anything hidden by hand stays off it, as it was with the live views.
+     AND (d.hidden_at IS NULL OR d.hidden_reason = '${DONATIONS_PAGE_REASON}')
+     AND (p.hidden_at IS NULL OR p.hidden_reason = '${DONATIONS_PAGE_REASON}')
      AND COALESCE(d.source_site, 'hkmv') <> 'annadan'
      AND (${WALL_KIND_SQL}) IS NOT NULL
      ${cut ? `AND d.created_at >= '${wallStart()}'::date` : ''}`;

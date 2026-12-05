@@ -1,0 +1,72 @@
+// /donations gifts are hidden from DRM's working screens, kept on the brick page, hidden as they arrive, and the
+// whole thing undoes cleanly.
+//
+//   NODE_ENV=development DATABASE_URL=...drm_test npx tsx scripts/test-donations-page-rule.ts
+
+import '../src/bootTimezone';
+import pool from '../src/db/pool';
+import { runMigrations } from '../src/db/migrate';
+import { applyDonationsPageRule, undoDonationsPageRule } from '../src/services/donationsPageRule';
+
+const dbName = (process.env.DATABASE_URL ?? '').split('/').pop()?.split('?')[0] ?? '';
+if (!/_test$/.test(dbName)) { console.error(`Refusing to run on "${dbName}". Use a _test database.`); process.exit(1); }
+
+let failures = 0;
+const check = (n: string, ok: boolean, d?: unknown) => {
+  console.log(`${ok ? '  ok  ' : '  FAIL'} ${n}`, ok ? '' : JSON.stringify(d)?.slice(0, 400));
+  if (!ok) failures++;
+};
+
+async function main() {
+  await runMigrations();
+  await runMigrations();
+  await pool.query(`TRUNCATE prasadam_deliveries, donations, people, crm_settings RESTART IDENTITY CASCADE`);
+  const p = async (name: string, phone: string, hidden = false) =>
+    (await pool.query(`INSERT INTO people (name, phone, hidden_at, hidden_reason) VALUES ($1, $2, $3, $4) RETURNING id`, [name, phone, hidden ? new Date() : null, hidden ? 'test donor' : null])).rows[0].id as string;
+  const give = async (who: string, page: string | null, amount = 2000) =>
+    (await pool.query(`INSERT INTO donations (person_id, amount, type, purpose, payment_mode, source, source_site, source_page) VALUES ($1, $2, 'one-time', 'general', 'upi', 'website', 'hkmv', $3) RETURNING id`, [who, amount, page])).rows[0].id as string;
+  const only = await p('Only donations', '9000000101');
+  const mixed = await p('Mixed', '9000000102');
+  const other = await p('Other page', '9000000103');
+  const byHand = await p('Hidden by hand', '9000000104', true);
+  const g1 = await give(only, '/Donations/');
+  await give(only, 'donations/janmashtami2');
+  const g3 = await give(mixed, '/donations');
+  const g4 = await give(mixed, '/ekadashi');
+  await give(other, '/pitru-paksha');
+  await give(byHand, '/ekadashi');
+  await pool.query(`INSERT INTO prasadam_deliveries (person_id, donation_id, address) VALUES ($1, $2, 'a'), ($3, $4, 'b'), ($3, $5, 'c')`, [only, g1, mixed, g3, g4]);
+
+  const r = await applyDonationsPageRule();
+  check('the three /donations gifts and the one donor who had nothing else are hidden', r.donations === 3 && r.people === 1, r);
+  const live = (await pool.query(`SELECT p.name, COUNT(d.id)::int AS n FROM live_people p LEFT JOIN live_donations d ON d.person_id = p.id GROUP BY 1 ORDER BY 1`)).rows;
+  check('donors and gifts left in DRM: Mixed with its /ekadashi gift, Other page', JSON.stringify(live) === JSON.stringify([{ name: 'Mixed', n: 1 }, { name: 'Other page', n: 1 }]), live);
+  const pr = (await pool.query(`SELECT d.address FROM prasadam_deliveries d JOIN people p ON p.id = d.person_id LEFT JOIN donations dn ON dn.id = d.donation_id WHERE p.hidden_at IS NULL AND (dn.id IS NULL OR dn.hidden_at IS NULL)`)).rows.map((x) => x.address);
+  check('prasadam: only the /ekadashi gift\'s stays on the queue', pr.join() === 'c', pr);
+  const wall = (await pool.query(`SELECT COUNT(*)::int AS n FROM donations d JOIN people p ON p.id = d.person_id
+     WHERE (d.hidden_at IS NULL OR d.hidden_reason = 'Given through the website /donations pages') AND (p.hidden_at IS NULL OR p.hidden_reason = 'Given through the website /donations pages')`)).rows[0].n;
+  check('the brick page still sees every gift except the hand-hidden donor', wall === 5, wall);
+
+  const again = await applyDonationsPageRule();
+  check('running it again changes nothing', again.donations === 0 && again.people === 0, again);
+  await give(other, '/donations');
+  const fresh = await applyDonationsPageRule([other]);
+  check('a new /donations gift is hidden as it arrives; the donor stays (they gave elsewhere)', fresh.donations === 1 && fresh.people === 0, fresh);
+  await give(only, '/ekadashi');
+  await applyDonationsPageRule([only]);
+  const back = (await pool.query(`SELECT hidden_at FROM people WHERE id = $1`, [only])).rows[0];
+  check('a hidden donor who then gives on another page is a donor again', back.hidden_at === null, back);
+
+  const u = await undoDonationsPageRule();
+  check('undo brings back every gift the rule hid', u.donations === 4, u);
+  const hand = (await pool.query(`SELECT hidden_at FROM people WHERE id = $1`, [byHand])).rows[0];
+  check('and leaves the hand-hidden donor hidden', hand.hidden_at !== null, hand);
+  await give(other, '/donations/x');
+  const off = await applyDonationsPageRule();
+  check('after undo the rule is off: new /donations gifts are not hidden', off.donations === 0, off);
+
+  await pool.end();
+  console.log(failures ? `\n${failures} failed` : '\nall passed');
+  process.exit(failures ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });

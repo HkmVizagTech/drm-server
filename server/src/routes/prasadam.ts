@@ -48,6 +48,8 @@ function buildFilters(q: Record<string, unknown>, startIdx = 1): Filters {
   const conditions: string[] = [];
   const values: unknown[] = [];
   let idx = startIdx;
+  // Prasadam for a hidden gift (a /donations one, donationsPageRule.ts) or a hidden donor is not on the queue.
+  conditions.push(`p.hidden_at IS NULL AND (dn.id IS NULL OR dn.hidden_at IS NULL)`);
 
   const status = typeof q.status === 'string' ? q.status : '';
   if (status && status !== 'all') {
@@ -243,13 +245,13 @@ router.get('/filters', async (_req, res) => {
   const [purposes, pages, sites, courierStatuses] = await Promise.all([
     pool.query(`
       SELECT lower(${displayPurposeSql('dn.purpose', 'dn.source_page')}) AS purpose, COUNT(*) AS count
-      FROM prasadam_deliveries d JOIN donations dn ON d.donation_id = dn.id
+      FROM prasadam_deliveries d JOIN live_donations dn ON d.donation_id = dn.id
       WHERE dn.purpose IS NOT NULL AND btrim(dn.purpose) <> ''
       GROUP BY lower(${displayPurposeSql('dn.purpose', 'dn.source_page')}) ORDER BY count DESC LIMIT 60
     `),
     pool.query(`
       SELECT ${canonPageSql('dn.source_page')} AS page, COUNT(*) AS count
-      FROM prasadam_deliveries d JOIN donations dn ON d.donation_id = dn.id
+      FROM prasadam_deliveries d JOIN live_donations dn ON d.donation_id = dn.id
       WHERE dn.source_page IS NOT NULL AND btrim(dn.source_page) <> ''
       GROUP BY ${canonPageSql('dn.source_page')} ORDER BY count DESC LIMIT 60
     `),
@@ -754,6 +756,7 @@ router.post('/import/preview', async (req, res) => {
       `SELECT ${SELECT_COLUMNS}, regexp_replace(p.phone, '\\D', '', 'g') AS phone_digits
        ${FROM_JOINS}
        WHERE d.status <> 'delivered'
+         AND p.hidden_at IS NULL AND (dn.id IS NULL OR dn.hidden_at IS NULL)
          AND right(regexp_replace(p.phone, '\\D', '', 'g'), 10) = ANY($1::text[])
        ORDER BY d.created_at DESC`,
       [phones]
