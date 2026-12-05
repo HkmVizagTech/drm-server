@@ -60,7 +60,7 @@ async function main() {
   const port = (server.address() as { port: number }).port;
   const get = (path: string) => new Promise<any>((ok, bad) => http.get({ port, path, headers: { authorization: `Bearer ${tok}` } }, (res) => { let d = ''; res.on('data', (c) => (d += c)); res.on('end', () => ok(JSON.parse(d))); }).on('error', bad));
   let pl = await get('/api/prasadam?status=all');
-  check('prasadam list: /donations parcels are not on it', pl.deliveries.map((x: any) => x.address).join() === 'c', pl.deliveries);
+  check('prasadam list: every parcel, the /donations ones marked (not the hand-hidden donor\'s)', [...pl.deliveries.map((x: any) => x.address)].sort().join() === 'a,b,c' && pl.deliveries.filter((x: any) => x.from_donations_page).map((x: any) => x.address).sort().join() === 'a,b', pl.deliveries);
   pl = await get('/api/prasadam?status=all&search=0101');
   check('searching the donor finds their parcel, marked as from the /donations page', pl.deliveries.length === 1 && pl.deliveries[0].address === 'a' && pl.deliveries[0].from_donations_page === true && pl.deliveries[0].donation_page === '/donations', pl.deliveries);
   pl = await get('/api/prasadam?status=all&search=Mixed');

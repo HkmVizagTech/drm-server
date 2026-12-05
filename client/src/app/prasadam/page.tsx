@@ -76,7 +76,7 @@ interface Delivery {
   donation_date: string | null;
   donation_receipt: string | null;
   donation_page: string | null;
-  /** Found by a search: the gift came through the website's /donations pages (kept off the queue otherwise). */
+  /** The gift came through the website's /donations pages (hidden elsewhere in DRM, shown here with a label). */
   from_donations_page?: boolean;
 }
 
@@ -581,7 +581,7 @@ export default function PrasadamPage() {
                       {d.from_donations_page && (
                         <span
                           className="mt-0.5 inline-block rounded bg-warn-wash px-1.5 py-0.5 text-2xs font-medium text-warn"
-                          title="Gifts through the website's /donations pages are kept off the prasadam list. This one shows because you searched for the donor."
+                          title="A gift through the website's /donations pages. Hidden elsewhere in DRM; its prasadam is still sent from here."
                         >
                           From {d.donation_page || "/donations"} page
                         </span>

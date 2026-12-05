@@ -52,16 +52,10 @@ function buildFilters(q: Record<string, unknown>, startIdx = 1): Filters {
   const conditions: string[] = [];
   const values: unknown[] = [];
   let idx = startIdx;
-  // Prasadam for a gift through the website's /donations pages (hidden across DRM, donationsPageRule.ts) stays off
-  // the queue - until someone searches for the donor by name, phone or tracking number: then it shows, marked with
-  // its /donations page, so a donor who rings about their prasadam is always found. Anything hidden by hand stays
-  // hidden even then.
-  const searching = typeof q.search === 'string' && q.search.trim() !== '';
-  conditions.push(
-    searching
-      ? `${HIDDEN_OK('p')} AND (dn.id IS NULL OR ${HIDDEN_OK('dn')})`
-      : `p.hidden_at IS NULL AND (dn.id IS NULL OR dn.hidden_at IS NULL)`
-  );
+  // Prasadam for gifts through the website's /donations pages is on the list with everyone else's, even though
+  // those gifts are hidden elsewhere in DRM (donationsPageRule.ts): the parcel still has to go out. Each one is
+  // marked with its /donations page. Anything hidden by hand stays off.
+  conditions.push(`${HIDDEN_OK('p')} AND (dn.id IS NULL OR ${HIDDEN_OK('dn')})`);
 
   const status = typeof q.status === 'string' ? q.status : '';
   if (status && status !== 'all') {
@@ -190,7 +184,7 @@ const SELECT_COLUMNS = `
   dn.created_at    AS donation_date,
   dn.receipt_number AS donation_receipt,
   ${canonPageSql('dn.source_page')} AS donation_page,
-  -- Shown only when searched for: the gift came through the website's /donations pages.
+  -- The gift came through the website's /donations pages (hidden elsewhere in DRM, shown here with a label).
   (dn.hidden_reason = '${DONATIONS_PAGE_REASON}' OR p.hidden_reason = '${DONATIONS_PAGE_REASON}') AS from_donations_page`;
 
 const FROM_JOINS = `
@@ -259,13 +253,13 @@ router.get('/filters', async (_req, res) => {
   const [purposes, pages, sites, courierStatuses] = await Promise.all([
     pool.query(`
       SELECT lower(${displayPurposeSql('dn.purpose', 'dn.source_page')}) AS purpose, COUNT(*) AS count
-      FROM prasadam_deliveries d JOIN live_donations dn ON d.donation_id = dn.id
+      FROM prasadam_deliveries d JOIN donations dn ON d.donation_id = dn.id
       WHERE dn.purpose IS NOT NULL AND btrim(dn.purpose) <> ''
       GROUP BY lower(${displayPurposeSql('dn.purpose', 'dn.source_page')}) ORDER BY count DESC LIMIT 60
     `),
     pool.query(`
       SELECT ${canonPageSql('dn.source_page')} AS page, COUNT(*) AS count
-      FROM prasadam_deliveries d JOIN live_donations dn ON d.donation_id = dn.id
+      FROM prasadam_deliveries d JOIN donations dn ON d.donation_id = dn.id
       WHERE dn.source_page IS NOT NULL AND btrim(dn.source_page) <> ''
       GROUP BY ${canonPageSql('dn.source_page')} ORDER BY count DESC LIMIT 60
     `),
