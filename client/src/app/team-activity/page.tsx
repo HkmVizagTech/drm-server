@@ -8,6 +8,7 @@
 // phone app; a duration a caller typed is shown separately, as typed.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { apiClient, isAbort } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { clockTime, currency, istDayPlus, istToday, number, shortDate } from "@/lib/format";
@@ -17,6 +18,7 @@ import {
   Alert,
   Badge,
   Button,
+  buttonSecondary,
   EmptyState,
   Input,
   Modal,
@@ -262,6 +264,9 @@ export default function TeamActivityPage() {
         subtitle="What each caller did, from the call log. Every answered call counts, whether the caller rang the donor or the donor rang them, and every call to the same donor counts again. A call that is not logged in DRM is not counted, and talk time is real only for calls made through the phone app."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Link href="/team-activity/monitor" className={buttonSecondary}>
+              Caller monitor
+            </Link>
             <ExportButton path="/crm/team-activity/export" params={{ from, to }} filename={`team-activity-${from}${single ? "" : `-to-${to}`}`} />
           </div>
         }
