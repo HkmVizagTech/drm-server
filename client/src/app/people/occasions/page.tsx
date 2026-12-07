@@ -17,6 +17,7 @@ import {
   Alert,
   Badge,
   Button,
+  buttonClass,
   buttonSecondary,
   Card,
   EmptyState,
@@ -195,11 +196,11 @@ function ComingUp({ onAdd }: { onAdd: () => void }) {
                 <Td className="text-xs text-ink-muted">{r.years ? `Turning ${r.years}` : "—"}</Td>
                 <Td className="text-xs text-ink-muted">{r.last_seva || "—"}</Td>
                 <Td align="right">
-                  <div className="flex justify-end gap-1">
-                    <Button size="xs" icon="phone" onClick={() => void call(r)} loading={calling === r.id} disabled={calling !== null}>
+                  <div className="flex items-center justify-end gap-2">
+                    <Button size="sm" icon="phone" onClick={() => void call(r)} loading={calling === r.id} disabled={calling !== null}>
                       Call
                     </Button>
-                    <a className={buttonSecondary} href={waLink(r.phone)} target="_blank" rel="noreferrer">
+                    <a className={buttonClass("whatsapp", "sm")} href={waLink(r.phone)} target="_blank" rel="noreferrer">
                       WhatsApp
                     </a>
                   </div>
@@ -311,7 +312,7 @@ function AddDates() {
                   {r.date_of_birth ? (
                     <span className="text-xs text-ink-muted">{r.date_of_birth}</span>
                   ) : (
-                    <Input type="date" max={today} value={typed[r.id]?.dob ?? ""} onChange={(e) => set(r.id, e.target.value)} className="h-9" />
+                    <Input type="date" max={today} value={typed[r.id]?.dob ?? ""} onChange={(e) => set(r.id, e.target.value)} className="!h-8 !w-40 !px-2.5 !text-[0.8125rem]" />
                   )}
                 </Td>
                 <Td align="right">
@@ -319,7 +320,7 @@ function AddDates() {
                     <Badge tone="good">Saved</Badge>
                   ) : (
                     <Button
-                      size="xs"
+                      size="sm"
                       onClick={() => void save(r)}
                       loading={saving === r.id}
                       disabled={saving !== null || !typed[r.id]?.dob}
