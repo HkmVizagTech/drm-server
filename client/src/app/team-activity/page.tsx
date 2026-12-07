@@ -358,6 +358,14 @@ export default function TeamActivityPage() {
           loading={!t}
         />
         <StatTile
+          label="Raised, all time"
+          value={life ? currency(life.totals.raised) : "-"}
+          sub={life ? `${number(life.totals.credits)} credits · ${currency(life.totals.awaiting)} not checked yet` : "All callers, since the start"}
+          icon="rupee"
+          accent="brand"
+          loading={!life}
+        />
+        <StatTile
           label="Follow-ups overdue"
           value={t ? number(t.overdue_followups) : "-"}
           sub="Right now, not for the day chosen"
