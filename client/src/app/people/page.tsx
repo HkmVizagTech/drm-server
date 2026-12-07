@@ -12,6 +12,7 @@ import {
   Avatar,
   Badge,
   Button,
+  buttonSecondary,
   Checkbox,
   EmptyState,
   Field,
@@ -203,6 +204,9 @@ export default function PeoplePage() {
         subtitle={data ? `${number(data.total)} people${hasFilters ? " found" : ""}` : undefined}
         actions={
           <>
+            <Link href="/people/occasions" className={buttonSecondary} title="Donors' birthdays and anniversaries">
+              Birthdays &amp; anniversaries
+            </Link>
             {importSites.map((s) => (
               <Button
                 key={s.key}
