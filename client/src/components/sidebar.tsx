@@ -67,7 +67,6 @@ export const navGroups: NavGroup[] = [
       // Separate from follow-ups on purpose: a follow-up is the caller's own working note, a reminder is
       // a promise the donor made at a moment they chose. One list for both is how promises get lost.
       { href: "/calling/reminders", label: "Reminders", icon: "bell" },
-      { href: "/calling/pledges", label: "Pledges", icon: "heart" },
       // Donations started on the sites and never finished: the warmest list a caller can work.
       { href: "/calling/pending", label: "Nearly gave", icon: "inbox" },
       // People who asked, on the website, to become a patron - each one a lead to ring.
