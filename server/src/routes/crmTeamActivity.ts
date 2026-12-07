@@ -335,6 +335,39 @@ async function exportDay(req: import('express').Request, res: import('express').
     res.status(500).json({ error: 'Could not download. Try again.' });
   }
 }
+// Everything each caller has raised, all time (not limited to the page's dates): the credited money, how much of it
+// has been checked, and when they first and last raised something. Before '/:userId' so "lifetime" is not read as a user.
+router.get('/team-activity/lifetime', async (_req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT c.user_id, u.name, u.role, u.active,
+              COALESCE(SUM(c.amount), 0)::float8 AS raised,
+              COALESCE(SUM(c.amount) FILTER (WHERE c.verified_at IS NOT NULL), 0)::float8 AS verified,
+              COALESCE(SUM(c.amount) FILTER (WHERE c.verified_at IS NULL), 0)::float8 AS awaiting,
+              COUNT(*)::int AS credits,
+              to_char(MIN(c.occurred_at) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS first_on,
+              to_char(MAX(c.occurred_at) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS last_on
+         FROM caller_credits c JOIN users u ON u.id = c.user_id
+        WHERE c.status = 'active'
+        GROUP BY c.user_id, u.name, u.role, u.active
+        ORDER BY raised DESC, u.name`
+    );
+    const rows = r.rows as { raised: number; verified: number; awaiting: number; credits: number }[];
+    res.json({
+      callers: rows,
+      totals: {
+        raised: rows.reduce((a, x) => a + x.raised, 0),
+        verified: rows.reduce((a, x) => a + x.verified, 0),
+        awaiting: rows.reduce((a, x) => a + x.awaiting, 0),
+        credits: rows.reduce((a, x) => a + x.credits, 0),
+      },
+    });
+  } catch (e) {
+    console.error('team-activity lifetime error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not load the totals.' });
+  }
+});
+
 router.get('/team-activity/export.csv', (req, res) => exportDay(req, res, 'csv'));
 router.get('/team-activity/export.xlsx', (req, res) => exportDay(req, res, 'xlsx'));
 

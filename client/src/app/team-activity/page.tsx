@@ -100,6 +100,11 @@ interface Credit {
   phone: string | null;
 }
 
+interface Lifetime {
+  callers: { user_id: string; name: string; active: boolean; raised: number; verified: number; awaiting: number; credits: number; first_on: string; last_on: string }[];
+  totals: { raised: number; verified: number; awaiting: number; credits: number };
+}
+
 /** How the money was raised, in words a person reading the report would use. */
 const KIND_LABEL: Record<Credit["kind"], string> = {
   qr: "QR shared",
@@ -198,6 +203,10 @@ export default function TeamActivityPage() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Caller | null>(null);
+  const [life, setLife] = useState<Lifetime | null>(null);
+  useEffect(() => {
+    apiClient.get<Lifetime>("/api/crm/team-activity/lifetime").then(setLife).catch(() => undefined);
+  }, []);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -463,6 +472,41 @@ export default function TeamActivityPage() {
           </Tbody>
         )}
       </TableShell>
+      {life && life.callers.length > 0 && (
+        <div className="mt-6">
+          <h2 className="mb-2 text-sm font-semibold text-ink">
+            Total raised by each caller, all time{" "}
+            <span className="font-normal text-ink-muted">
+              {currency(life.totals.raised)} in {number(life.totals.credits)} credits
+            </span>
+          </h2>
+          <TableShell>
+            <Thead>
+              <Th>Caller</Th>
+              <Th align="right">Total raised</Th>
+              <Th align="right">Verified</Th>
+              <Th align="right">Not checked yet</Th>
+              <Th align="right">Credits</Th>
+              <Th>First - latest</Th>
+            </Thead>
+            <Tbody>
+              {life.callers.map((c) => (
+                <tr key={c.user_id}>
+                  <Td className="font-medium text-ink">
+                    {c.name}
+                    {!c.active && <span className="ml-2 text-2xs text-ink-faint">inactive</span>}
+                  </Td>
+                  <Td align="right" className="font-semibold text-ink">{currency(c.raised)}</Td>
+                  <Td align="right">{currency(c.verified)}</Td>
+                  <Td align="right">{currency(c.awaiting)}</Td>
+                  <Td align="right">{number(c.credits)}</Td>
+                  <Td className="text-xs text-ink-muted">{shortDate(c.first_on)} - {shortDate(c.last_on)}</Td>
+                </tr>
+              ))}
+            </Tbody>
+          </TableShell>
+        </div>
+      )}
       <p className="mt-3 text-xs text-ink-muted">
         Active time counts the gap between a caller's calls up to 10 minutes each; a longer gap is a break, and the night
         between two days is never counted as one. Overdue and never-called are as of now, not the dates chosen. Raised is
