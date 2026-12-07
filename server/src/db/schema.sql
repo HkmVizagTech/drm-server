@@ -3719,3 +3719,17 @@ CREATE TABLE IF NOT EXISTS wa_bulk_recipients (
   UNIQUE (send_id, phone)
 );
 CREATE INDEX IF NOT EXISTS idx_wa_bulk_recipients_pending ON wa_bulk_recipients (send_id, id) WHERE status = 'pending';
+
+-- Who has had their WhatsApp birthday greeting this year (services/birthdayGreetings): written before the message goes
+-- out, so a restart or a second check can never send a donor two.
+CREATE TABLE IF NOT EXISTS birthday_greetings (
+  person_id UUID NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  year INT NOT NULL,
+  sent_on DATE NOT NULL,
+  send_id UUID REFERENCES wa_bulk_sends(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (person_id, year)
+);
+CREATE INDEX IF NOT EXISTS idx_birthday_greetings_day ON birthday_greetings (sent_on);
+-- Why a donor was NOT sent the greeting (they had just given): shown on the greeting tab, and keeps the check from asking again.
+ALTER TABLE birthday_greetings ADD COLUMN IF NOT EXISTS skipped TEXT;

@@ -58,7 +58,7 @@ import crmQrRoutes, { webhookRouter as razorpayWebhook } from './routes/crmQr';
 import profilesRoutes from './routes/profiles';
 import filesRoutes from './routes/files';
 import { confineRole, denyRole, readOnlyFor } from './middleware/auth';
-import { scheduleBirthdayAnniversaryCheck, scheduleDevoteeReminders, scheduleNotifications, schedulePhoneCallLinks, scheduleSubscriptionRefresh, scheduleWhatsAppThanks } from './utils/cron';
+import { scheduleBirthdayAnniversaryCheck, scheduleBirthdayGreetings, scheduleDevoteeReminders, scheduleNotifications, schedulePhoneCallLinks, scheduleSubscriptionRefresh, scheduleWhatsAppThanks } from './utils/cron';
 import notificationsRoutes from './routes/notifications';
 import waThanksRoutes from './routes/waThanks';
 import waChatRoutes, { webhookRouter as waChatWebhook } from './routes/waChat';
@@ -434,6 +434,7 @@ async function start(): Promise<void> {
 
   // Start cron jobs
   scheduleBirthdayAnniversaryCheck();
+  scheduleBirthdayGreetings();
   scheduleNotifications(storeAbandonedAttempt, storePatronRequest);
   scheduleWhatsAppThanks();
   schedulePhoneCallLinks();

@@ -14,10 +14,14 @@
 
 import { Router } from 'express';
 import pool from '../db/pool';
-import { authenticate } from '../middleware/auth';
+import { authenticate, authorize } from '../middleware/auth';
 import { pushProfileToSites } from '../services/profileSync';
 import { refreshSankalpFromPerson } from '../services/sankalpDays';
 import { upsertLead } from './crm';
+import { BulkError } from '../services/waBulkSend';
+import {
+  campaignsOf, ensureBirthdayLink, getGreetingSettings, saveGreetingSettings, shareLinkFor, sendTestGreeting, sendTodaysGreetings, todaysGreetings, usableTemplates,
+} from '../services/birthdayGreetings';
 
 const router = Router();
 router.use(authenticate);
@@ -29,13 +33,15 @@ const TODAY = `(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 const SITE_DONORS = `live_people p
   WHERE EXISTS (SELECT 1 FROM live_donations d WHERE d.person_id = p.id AND d.source_site IN ${SITES})`;
 
-/** The next time this month-and-day comes round, today counting. 29 Feb is kept on 28 Feb in other years. */
+/** Birthdays shown after they have passed, so a caller can follow up a donor who has not given yet. */
+const DAYS_BACK = 3;
+
+/** The first time this month-and-day falls on or after DAYS_BACK days ago. 29 Feb is kept on 28 Feb in other years. */
 const nextOn = (col: string) => `(
-  SELECT CASE WHEN c >= ${TODAY} THEN c ELSE c + interval '1 year' END::date
-    FROM (SELECT make_date(
-            extract(year FROM ${TODAY})::int,
-            extract(month FROM ${col})::int,
-            LEAST(extract(day FROM ${col})::int, 28)) AS c) x)`;
+  SELECT MIN(c) FROM (
+    SELECT make_date(y, extract(month FROM ${col})::int, LEAST(extract(day FROM ${col})::int, 28)) AS c
+      FROM generate_series(extract(year FROM ${TODAY})::int - 1, extract(year FROM ${TODAY})::int + 1) AS y) x
+   WHERE c >= ${TODAY} - ${DAYS_BACK})`;
 
 const LAST_GIFT = `
   LEFT JOIN LATERAL (
@@ -51,6 +57,8 @@ router.get('/upcoming', async (req, res) => {
   const days = clampDays(req.query.days);
   const kind = req.query.kind === 'birthday' || req.query.kind === 'anniversary' ? String(req.query.kind) : 'all';
   try {
+    const linkId = await ensureBirthdayLink();
+    const settings = await getGreetingSettings();
     // SITE_DONORS ends in a WHERE clause, so the lateral join goes after it through a wrapper.
     const part = (k: 'birthday' | 'anniversary', col: string) => `
       SELECT p.id, p.name, p.phone, '${k}' AS kind, p.${col} AS original, ${nextOn('p.' + col)} AS next_on,
@@ -60,14 +68,57 @@ router.get('/upcoming', async (req, res) => {
       .filter(Boolean)
       .join(' UNION ALL ');
     const rows = (await pool.query(
-      `SELECT *, (next_on - ${TODAY})::int AS days_until,
-              CASE WHEN extract(year FROM original) BETWEEN 1920 AND extract(year FROM ${TODAY}) - 1
-                   THEN extract(year FROM next_on)::int - extract(year FROM original)::int END AS years
+      `SELECT u.*, (u.next_on - ${TODAY})::int AS days_until,
+              CASE WHEN extract(year FROM u.original) BETWEEN 1920 AND extract(year FROM ${TODAY}) - 1
+                   THEN extract(year FROM u.next_on)::int - extract(year FROM u.original)::int END AS years,
+              gr.greeted_at, gr.greet_status, COALESCE(lk.link_gifts, 0) AS link_gifts, COALESCE(lk.link_amount, 0) AS link_amount,
+              sent.link_sent_at, sent.link_sent_by, rg.recent_gift_amount, rg.recent_gift_at
          FROM (${parts}) u
-        WHERE next_on - ${TODAY} <= $1
-        ORDER BY next_on, name
+         -- Was the donor sent the WhatsApp greeting on this birthday, and did it arrive?
+         LEFT JOIN LATERAL (
+           SELECT g.created_at AS greeted_at, COALESCE(r.status, 'pending') AS greet_status
+             FROM birthday_greetings g
+             LEFT JOIN wa_bulk_recipients r ON r.send_id = g.send_id AND right(r.phone, 10) = right(u.phone, 10)
+            WHERE g.person_id = u.id AND g.sent_on = u.next_on
+         ) gr ON TRUE
+         -- Gifts made through the birthday link (from the greeting or from a caller) around this birthday.
+         LEFT JOIN LATERAL (
+           SELECT COUNT(*)::int AS link_gifts, SUM(d.amount) AS link_amount
+             FROM live_donations d
+            WHERE d.person_id = u.id
+              AND (lower(btrim(d.utm_campaign)) = ANY($2::text[])
+                   -- a caller's send: the donation comes back carrying that send's own code
+                   OR EXISTS (SELECT 1 FROM link_sends ls JOIN leads ld ON ld.id = ls.lead_id
+                               WHERE ls.token = d.utm_campaign AND ls.link_id = $3::uuid
+                                 AND right(regexp_replace(ld.phone, '\D', '', 'g'), 10) = right(regexp_replace(u.phone, '\D', '', 'g'), 10)))
+              AND d.created_at >= (u.next_on::timestamp AT TIME ZONE 'Asia/Kolkata') - interval '1 day'
+              AND d.created_at <  (u.next_on::timestamp AT TIME ZONE 'Asia/Kolkata') + interval '15 days'
+         ) lk ON TRUE
+         -- Any gift in the days before the birthday (or since): a donor who gave on a follow-up needs no link on top.
+         LEFT JOIN LATERAL (
+           SELECT d.amount AS recent_gift_amount, d.created_at AS recent_gift_at
+             FROM live_donations d
+            WHERE d.person_id = u.id
+              AND d.created_at >= (u.next_on::timestamp AT TIME ZONE 'Asia/Kolkata') - make_interval(days => $4::int)
+              AND d.created_at <= now()
+            ORDER BY d.created_at DESC LIMIT 1
+         ) rg ON TRUE
+         -- The newest birthday link a caller sent this donor around this birthday, so nobody sends it twice.
+         LEFT JOIN LATERAL (
+           SELECT ls.created_at AS link_sent_at, usr.name AS link_sent_by
+             FROM link_sends ls
+             JOIN leads ld ON ld.id = ls.lead_id
+             LEFT JOIN users usr ON usr.id = ls.user_id
+            WHERE ls.link_id = $3::uuid
+              AND right(regexp_replace(ld.phone, '\D', '', 'g'), 10) = right(regexp_replace(u.phone, '\D', '', 'g'), 10)
+              AND ls.created_at >= (u.next_on::timestamp AT TIME ZONE 'Asia/Kolkata') - interval '1 day'
+              AND ls.created_at <  (u.next_on::timestamp AT TIME ZONE 'Asia/Kolkata') + interval '15 days'
+            ORDER BY ls.created_at DESC LIMIT 1
+         ) sent ON TRUE
+        WHERE u.next_on - ${TODAY} <= $1
+        ORDER BY u.next_on, u.name
         LIMIT 600`,
-      [days]
+      [days, campaignsOf(settings), linkId, Math.max(settings.skip_if_gave_days, 1)]
     )).rows;
 
     const cover = (await pool.query(
@@ -76,10 +127,53 @@ router.get('/upcoming', async (req, res) => {
               COUNT(*) FILTER (WHERE p.anniversary_date IS NOT NULL)::int AS with_anniversary
          FROM ${SITE_DONORS}`
     )).rows[0];
-    res.json({ days, rows, coverage: cover });
+    // A caller sends the tracked "Birthday wishes" link (its own code per send, credited to them); an admin the normal link.
+    res.json({ days, rows, coverage: cover, share_link: shareLinkFor(settings, req.user?.role), birthday_link_id: linkId, skip_if_gave_days: settings.skip_if_gave_days });
   } catch (err) {
     console.error('occasions.upcoming error:', err);
     res.status(500).json({ error: 'Could not load the occasions.' });
+  }
+});
+
+// What the birthday outreach brought in, like Donor care's "gave since": every gift that came through the birthday link -
+// the automatic greeting's (its campaign name) or a caller's send (its own code) - with who sent it, and the totals.
+router.get('/results', async (req, res) => {
+  const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+  try {
+    const linkId = await ensureBirthdayLink();
+    const settings = await getGreetingSettings();
+    const gifts = (await pool.query(
+      `SELECT d.id AS gift_id, d.amount, d.created_at, d.purpose, p.id AS person_id, p.name, p.phone,
+              usr.name AS sent_by, CASE WHEN ls.token IS NOT NULL THEN 'caller' ELSE 'greeting' END AS via
+         FROM live_donations d
+         JOIN live_people p ON p.id = d.person_id
+         LEFT JOIN link_sends ls ON ls.token = d.utm_campaign AND ls.link_id = $3::uuid
+         LEFT JOIN users usr ON usr.id = ls.user_id
+        WHERE d.created_at >= now() - make_interval(days => $1::int)
+          AND (lower(btrim(d.utm_campaign)) = ANY($2::text[]) OR ls.token IS NOT NULL)
+        ORDER BY d.created_at DESC
+        LIMIT 500`,
+      [days, campaignsOf(settings), linkId]
+    )).rows;
+    const sent = (await pool.query(
+      `SELECT (SELECT COUNT(*) FROM birthday_greetings WHERE skipped IS NULL AND sent_on >= ${TODAY} - $1::int)::int AS greeted,
+              (SELECT COUNT(*) FROM birthday_greetings WHERE skipped IS NOT NULL AND sent_on >= ${TODAY} - $1::int)::int AS skipped,
+              (SELECT COUNT(*) FROM link_sends WHERE link_id = $2::uuid AND created_at >= now() - make_interval(days => $1::int))::int AS caller_sends`,
+      [days, linkId]
+    )).rows[0];
+    res.json({
+      days,
+      totals: {
+        ...sent,
+        gifts: gifts.length,
+        amount: gifts.reduce((a, g) => a + Number(g.amount), 0),
+        donors: new Set(gifts.map((g) => g.person_id)).size,
+      },
+      rows: gifts,
+    });
+  } catch (err) {
+    console.error('occasions.results error:', err);
+    res.status(500).json({ error: 'Could not load the birthday gifts.' });
   }
 });
 
@@ -194,6 +288,62 @@ router.post('/:id/call', async (req, res) => {
   } catch (err) {
     console.error('occasions.call error:', err);
     res.status(500).json({ error: 'Could not open this donor for a call.' });
+  }
+});
+
+// ---------------------------------------------------------------- the WhatsApp birthday greeting (admin)
+
+// The setting, the templates it could use, and who was greeted today.
+router.get('/greetings', authorize('admin'), async (_req, res) => {
+  try {
+    const { image_key, ...settings } = await getGreetingSettings();
+    const templates = await usableTemplates().catch(() => []);
+    res.json({
+      settings: { ...settings, has_image: !!image_key },
+      templates, today: await todaysGreetings(),
+    });
+  } catch (err) {
+    console.error('occasions.greetings error:', err);
+    res.status(500).json({ error: 'Could not load the greeting settings.' });
+  }
+});
+
+router.put('/greetings', authorize('admin'), async (req, res) => {
+  try {
+    const b = req.body ?? {};
+    const { image_key, ...settings } = await saveGreetingSettings(
+      { enabled: typeof b.enabled === 'boolean' ? b.enabled : undefined, template: b.template, language: b.language, greeting_link: typeof b.greeting_link === 'string' ? b.greeting_link : undefined, skip_if_gave_days: b.skip_if_gave_days === undefined ? undefined : Number(b.skip_if_gave_days), utm_campaigns: typeof b.utm_campaigns === 'string' ? b.utm_campaigns : undefined, image: b.image?.base64 ? b.image : undefined },
+      req.user?.userId ?? null
+    );
+    res.json({ settings: { ...settings, has_image: !!image_key } });
+  } catch (err) {
+    if (err instanceof BulkError) return res.status(400).json({ error: err.message });
+    console.error('occasions.greetings save error:', err);
+    res.status(500).json({ error: 'Could not save the greeting settings.' });
+  }
+});
+
+// One greeting to a phone, to see it before switching on.
+router.post('/greetings/test', authorize('admin'), async (req, res) => {
+  const phone = String(req.body?.phone ?? '').replace(/\D/g, '').slice(-10);
+  if (!/^[6-9]\d{9}$/.test(phone)) return res.status(400).json({ error: 'Enter a 10-digit mobile number.' });
+  try {
+    await sendTestGreeting(phone);
+    res.json({ ok: true });
+  } catch (err) {
+    if (err instanceof BulkError) return res.status(400).json({ error: err.message });
+    console.error('occasions.greetings test error:', err);
+    res.status(500).json({ error: 'Could not send the test.' });
+  }
+});
+
+// The same check the 5:30 AM job runs, now. Greets today's birthdays that have not been greeted, once.
+router.post('/greetings/run', authorize('admin'), async (_req, res) => {
+  try {
+    res.json(await sendTodaysGreetings());
+  } catch (err) {
+    console.error('occasions.greetings run error:', err);
+    res.status(500).json({ error: err instanceof BulkError ? err.message : 'Could not send the greetings.' });
   }
 });
 

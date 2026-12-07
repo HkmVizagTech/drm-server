@@ -8,6 +8,7 @@ import { thanksTick } from '../services/waThanks';
 import { linkPhoneCalls } from '../services/phoneCalls';
 import { refreshSubscriptions } from '../services/subscriptionRefresh';
 import { devoteeReminderTick } from '../services/devoteeReminders';
+import { sendTodaysGreetings } from '../services/birthdayGreetings';
 import type { AbandonedDonation, PatronRequest, SiteKey } from '../services/hkmvClient';
 
 // WHAT WAS WRONG WITH THIS JOB, because it ran wrong for a long time and the
@@ -92,6 +93,19 @@ export function scheduleBirthdayAnniversaryCheck() {
  * WhatsApp thanks after a campaign donation (services/waThanks.ts): every two
  * minutes. Does nothing unless switched on in DRM.
  */
+/**
+ * The WhatsApp birthday greeting: 5:30 AM India time, and a quiet check every 15 minutes until noon that sends late
+ * if the server was down at 5:30 or a caller saved today's birthday this morning. A donor is greeted once a year
+ * however often this runs (see services/birthdayGreetings).
+ */
+export function scheduleBirthdayGreetings() {
+  const run = () => sendTodaysGreetings()
+    .then((r) => r.sent && console.log(`[birthday] greeted ${r.sent} donor(s)`))
+    .catch((e) => console.error('[birthday] greetings failed:', (e as Error).message));
+  cron.schedule('30 5 * * *', run, { timezone: APP_TIMEZONE });
+  cron.schedule('*/15 6-11 * * *', run, { timezone: APP_TIMEZONE });
+}
+
 export function scheduleWhatsAppThanks() {
   cron.schedule('*/2 * * * *', () => {
     void thanksTick()
