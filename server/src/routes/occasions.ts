@@ -17,6 +17,7 @@ import pool from '../db/pool';
 import { authenticate } from '../middleware/auth';
 import { pushProfileToSites } from '../services/profileSync';
 import { refreshSankalpFromPerson } from '../services/sankalpDays';
+import { upsertLead } from './crm';
 
 const router = Router();
 router.use(authenticate);
@@ -156,6 +157,43 @@ router.put('/:id/dates', async (req, res) => {
   } catch (err) {
     console.error('occasions.save error:', err);
     res.status(500).json({ error: 'Could not save the date.' });
+  }
+});
+
+// Take a donor to call. Gives back the lead to open on the call screen, so the call is timed, recorded and the
+// caller is asked how it went - exactly like a call from the leads or patrons screens, never a bare tel: link.
+// Never takes a colleague's lead and never calls someone who asked not to be called.
+router.post('/:id/call', async (req, res) => {
+  try {
+    const me = req.user?.userId ?? null;
+    const p = (await pool.query(
+      `SELECT p.id, p.name, p.phone, p.email, p.date_of_birth FROM ${SITE_DONORS} AND p.id = $1`, [req.params.id]
+    )).rows[0];
+    if (!p) return res.status(404).json({ error: 'Donor not found.' });
+
+    const { lead } = await upsertLead(
+      { phone: p.phone, name: p.name, email: p.email, source: 'birthday', source_detail: 'Donor birthday call', tags: ['birthday'] },
+      me
+    );
+    const owner = (await pool.query(
+      `SELECT l.assigned_to, l.do_not_call, au.name AS owner_name, (au.role = 'caller') AS owner_calls
+         FROM leads l LEFT JOIN users au ON au.id = l.assigned_to WHERE l.id = $1`, [lead.id]
+    )).rows[0];
+    if (owner.do_not_call) return res.status(409).json({ error: 'This person asked not to be called.' });
+
+    const mine = owner.assigned_to === me;
+    const free = !owner.assigned_to;
+    const parked = owner.assigned_to && owner.owner_calls === false; // an admin holding it
+    if (!mine && !free && !parked && req.user?.role !== 'admin') {
+      return res.status(409).json({ error: `${owner.owner_name ?? 'Another caller'} is already working with this donor.` });
+    }
+    if (!mine && me) {
+      await pool.query(`UPDATE leads SET assigned_to = $2::uuid, assigned_at = NOW(), updated_at = NOW() WHERE id = $1`, [lead.id, me]);
+    }
+    res.json({ lead_id: lead.id });
+  } catch (err) {
+    console.error('occasions.call error:', err);
+    res.status(500).json({ error: 'Could not open this donor for a call.' });
   }
 });
 

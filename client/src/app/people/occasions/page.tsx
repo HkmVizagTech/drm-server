@@ -9,7 +9,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api";
+import { callHref } from "@/lib/calling";
 import { currency, number } from "@/lib/format";
 import {
   Alert,
@@ -103,6 +105,21 @@ function ComingUp({ onAdd }: { onAdd: () => void }) {
   const [days, setDays] = useState<"7" | "30" | "90">("30");
     const [data, setData] = useState<UpcomingResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  const [calling, setCalling] = useState<string | null>(null);
+
+  // The call screen, not a bare tel: link: it dials, times and records the call and asks how it went.
+  async function call(r: Upcoming) {
+    setCalling(r.id);
+    setError(null);
+    try {
+      const res = await apiClient.post<{ lead_id: string }>(`/api/occasions/${r.id}/call`, {});
+      router.push(callHref(res.lead_id, "/people/occasions"));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not open this donor. Try again.");
+      setCalling(null);
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -179,9 +196,9 @@ function ComingUp({ onAdd }: { onAdd: () => void }) {
                 <Td className="text-xs text-ink-muted">{r.last_seva || "—"}</Td>
                 <Td align="right">
                   <div className="flex justify-end gap-1">
-                    <a className={buttonSecondary} href={`tel:+91${r.phone}`}>
+                    <Button size="xs" icon="phone" onClick={() => void call(r)} loading={calling === r.id} disabled={calling !== null}>
                       Call
-                    </a>
+                    </Button>
                     <a className={buttonSecondary} href={waLink(r.phone)} target="_blank" rel="noreferrer">
                       WhatsApp
                     </a>

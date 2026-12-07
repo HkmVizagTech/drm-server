@@ -25,7 +25,7 @@ const ist = (offsetDays: number, year: number) => {
 
 async function main() {
   await runMigrations();
-  await pool.query(`TRUNCATE donations, people, users RESTART IDENTITY CASCADE`);
+  await pool.query(`TRUNCATE leads, donations, people, users RESTART IDENTITY CASCADE`);
   const p = async (name: string, phone: string, dob: string | null, ann: string | null, hidden = false) =>
     (await pool.query(`INSERT INTO people (name, phone, date_of_birth, anniversary_date, hidden_at, hidden_reason) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
       [name, phone, dob, ann, hidden ? new Date() : null, hidden ? 'test donor' : null])).rows[0].id as string;
@@ -91,6 +91,23 @@ async function main() {
   check('a hidden donor cannot be changed here', r.status === 404, r);
   r = await call('PUT', `/api/occasions/${far}/dates`, { date_of_birth: '' });
   check('an empty box clears the date', r.status === 200 && r.body.date_of_birth === null, r);
+
+  // Calls: a lead is made and handed to the caller, so the call screen records it.
+  r = await call('POST', `/api/occasions/${today}/call`);
+  const lead = (await pool.query(`SELECT * FROM leads WHERE id = $1`, [r.body.lead_id])).rows[0];
+  check('Call gives a lead, assigned to the caller, tagged birthday', r.status === 200 && lead?.phone === '9000000001' && lead.assigned_to === CALLER && lead.tags.includes('birthday') && lead.person_id === today, { r, lead });
+  r = await call('POST', `/api/occasions/${today}/call`);
+  check('calling again opens the same lead, no second one', r.status === 200 && r.body.lead_id === lead.id && (await pool.query(`SELECT COUNT(*)::int n FROM leads WHERE phone = '9000000001'`)).rows[0].n === 1, r);
+  const OTHER = '33333333-3333-3333-3333-333333333333';
+  await pool.query(`INSERT INTO users (id, name, email, password_hash, role) VALUES ($1,'Other Caller','o@t','x','caller')`, [OTHER]);
+  await pool.query(`UPDATE leads SET assigned_to = $2 WHERE id = $1`, [lead.id, OTHER]);
+  r = await call('POST', `/api/occasions/${today}/call`);
+  check("a colleague's donor is not taken", r.status === 409 && /Other Caller/.test(r.body.error), r);
+  await pool.query(`UPDATE leads SET assigned_to = $2, do_not_call = true WHERE id = $1`, [lead.id, CALLER]);
+  r = await call('POST', `/api/occasions/${today}/call`);
+  check('someone who asked not to be called is refused', r.status === 409 && /not to be called/.test(r.body.error), r);
+  r = await call('POST', `/api/occasions/${nonSite}/call`);
+  check('a donor outside the two sites cannot be opened here', r.status === 404, r);
 
   server.close();
   await pool.end();
