@@ -30,6 +30,8 @@ import devoteeTeamRoutes from './routes/devoteeTeam';
 import receiptLinkRoutes from './routes/receiptLink';
 import peopleRoutes from './routes/people';
 import occasionsRoutes from './routes/occasions';
+import callerMonitorRoutes from './routes/callerMonitor';
+import pledgeRoutes from './routes/pledges';
 import donationsRoutes from './routes/donations';
 import sevaRoutes from './routes/seva';
 import sevaWallRoutes from './routes/sevaWall';
@@ -253,6 +255,9 @@ app.get('/api/people/lookup', siteAuth, async (req, res) => {
 app.use('/api/people', readOnlyFor('caller'), peopleRoutes);
 // Birthdays and anniversaries of the sites' donors. Callers may save the two dates (they hear them on calls).
 app.use('/api/occasions', occasionsRoutes);
+// Are the callers really on the phone? Phone log against what was logged and recorded. Admin only.
+app.use('/api/caller-monitor', callerMonitorRoutes);
+app.use('/api/pledges', pledgeRoutes);
 // Reconciling who a donor is across DRM, HKMV and annadan. Its own prefix
 // rather than another /api/people route, because it acts on the sites as much
 // as on DRM and a caller has no business running a sweep.
