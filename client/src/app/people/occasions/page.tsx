@@ -1,11 +1,11 @@
 "use client";
 
-// Donor birthdays and wedding anniversaries.
+// Donor birthdays.
 //
 // Only donors who came through the temple's two sites (harekrishnavizag.org and annadan). Two tabs:
-//   Coming up   who has a birthday or anniversary in the next days - ring them, or send a greeting
-//   Add dates   donors with no date saved, biggest givers first - ask on the call, type it here
-// Most donors have no birthday saved yet, so the second tab is what makes the first one worth opening.
+//   Coming up   who has a birthday in the next days - ring them, or send a greeting
+//   Add dates   donors with no birthday saved, biggest givers first - ask on the call, type it here
+// Anniversaries are not shown for now. Most donors have no birthday saved yet, so the second tab is what makes the first one worth opening.
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -77,7 +77,7 @@ export default function OccasionsPage() {
     <div>
       <PageHeader
         eyebrow="Donors"
-        title="Birthdays & anniversaries"
+        title="Donor birthdays"
         subtitle="Donors from harekrishnavizag.org and the Annadan site"
         actions={
           <Link href="/people" className={buttonSecondary}>
@@ -88,7 +88,7 @@ export default function OccasionsPage() {
       <Tabs
         items={[
           { key: "upcoming", label: "Coming up" },
-          { key: "add", label: "Add dates" },
+          { key: "add", label: "Add birthdays" },
         ]}
         value={tab}
         onChange={(k) => setTab(k as "upcoming" | "add")}
@@ -101,18 +101,17 @@ export default function OccasionsPage() {
 
 function ComingUp({ onAdd }: { onAdd: () => void }) {
   const [days, setDays] = useState<"7" | "30" | "90">("30");
-  const [kind, setKind] = useState<"all" | "birthday" | "anniversary">("all");
-  const [data, setData] = useState<UpcomingResponse | null>(null);
+    const [data, setData] = useState<UpcomingResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setData(await apiClient.get<UpcomingResponse>(`/api/occasions/upcoming?days=${days}&kind=${kind}`));
+      setData(await apiClient.get<UpcomingResponse>(`/api/occasions/upcoming?days=${days}&kind=birthday`));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load. Try again.");
     }
-  }, [days, kind]);
+  }, [days]);
 
   useEffect(() => {
     void load();
@@ -126,10 +125,9 @@ function ComingUp({ onAdd }: { onAdd: () => void }) {
       {error && <Alert tone="danger">{error}</Alert>}
       {cov && (
         <Alert tone="info" className="mb-4">
-          {number(cov.with_birthday)} of {number(cov.donors)} donors ({pct}%) have a birthday saved and{" "}
-          {number(cov.with_anniversary)} have an anniversary.{" "}
+          {number(cov.with_birthday)} of {number(cov.donors)} donors ({pct}%) have a birthday saved.{" "}
           <button type="button" className="font-medium underline" onClick={onAdd}>
-            Add more dates
+            Add more birthdays
           </button>
         </Alert>
       )}
@@ -144,22 +142,12 @@ function ComingUp({ onAdd }: { onAdd: () => void }) {
             { value: "90", label: "90 days" },
           ]}
         />
-        <SegmentedControl
-          size="sm"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: "all", label: "All" },
-            { value: "birthday", label: "Birthdays" },
-            { value: "anniversary", label: "Anniversaries" },
-          ]}
-        />
       </Toolbar>
       <TableShell>
         <Thead>
           <Th>When</Th>
           <Th>Donor</Th>
-          <Th>Occasion</Th>
+          <Th>Age</Th>
           <Th>Last seva</Th>
           <Th align="right">Reach out</Th>
         </Thead>
@@ -169,7 +157,7 @@ function ComingUp({ onAdd }: { onAdd: () => void }) {
           <tbody>
             <tr>
               <td colSpan={5}>
-                <EmptyState icon="calendar" title="Nothing coming up" message="No birthdays or anniversaries in this time." />
+                <EmptyState icon="calendar" title="Nothing coming up" message="No birthdays in this time." />
               </td>
             </tr>
           </tbody>
@@ -187,14 +175,7 @@ function ComingUp({ onAdd }: { onAdd: () => void }) {
                   </Link>
                   <span className="block text-2xs tabular-nums text-ink-faint">{r.phone}</span>
                 </Td>
-                <Td>
-                  <Badge tone={r.kind === "birthday" ? "brand" : "neutral"}>{r.kind === "birthday" ? "Birthday" : "Anniversary"}</Badge>
-                  {r.years ? (
-                    <span className="ml-2 text-xs text-ink-muted">
-                      {r.kind === "birthday" ? `turning ${r.years}` : `${r.years} years`}
-                    </span>
-                  ) : null}
-                </Td>
+                <Td className="text-xs text-ink-muted">{r.years ? `Turning ${r.years}` : "—"}</Td>
                 <Td className="text-xs text-ink-muted">{r.last_seva || "—"}</Td>
                 <Td align="right">
                   <div className="flex justify-end gap-1">
@@ -216,25 +197,24 @@ function ComingUp({ onAdd }: { onAdd: () => void }) {
 }
 
 function AddDates() {
-  const [missing, setMissing] = useState<"either" | "birthday" | "anniversary">("either");
-  const [search, setSearch] = useState("");
+    const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<MissingResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   // What is typed in each row, and which rows have been saved.
-  const [typed, setTyped] = useState<Record<string, { dob?: string; ann?: string }>>({});
+  const [typed, setTyped] = useState<Record<string, { dob?: string }>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     try {
-      const q = new URLSearchParams({ missing, page: String(page), limit: "25", ...(search ? { search } : {}) });
+      const q = new URLSearchParams({ missing: "birthday", page: String(page), limit: "25", ...(search ? { search } : {}) });
       setData(await apiClient.get<MissingResponse>(`/api/occasions/missing?${q}`));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load. Try again.");
     }
-  }, [missing, page, search]);
+  }, [page, search]);
 
   useEffect(() => {
     void load();
@@ -244,7 +224,6 @@ function AddDates() {
     const t = typed[r.id] ?? {};
     const body: Record<string, string> = {};
     if (t.dob) body.date_of_birth = t.dob;
-    if (t.ann) body.anniversary_date = t.ann;
     if (!Object.keys(body).length) return;
     setSaving(r.id);
     setError(null);
@@ -258,7 +237,7 @@ function AddDates() {
     }
   }
 
-  const set = (id: string, k: "dob" | "ann", v: string) => setTyped((t) => ({ ...t, [id]: { ...t[id], [k]: v } }));
+  const set = (id: string, v: string) => setTyped((t) => ({ ...t, [id]: { dob: v } }));
   const today = new Date().toISOString().slice(0, 10);
 
   return (
@@ -266,7 +245,7 @@ function AddDates() {
       {error && <Alert tone="danger">{error}</Alert>}
       <Card className="mb-4">
         <p className="text-sm text-ink-muted">
-          Ask the donor on the call, then type the date here. Biggest givers are first. A saved date goes to the donor&apos;s
+          Ask the donor on the call, then type the birthday here. Biggest givers are first. A saved birthday goes to the donor&apos;s
           profile and to the temple site.
         </p>
       </Card>
@@ -279,35 +258,21 @@ function AddDates() {
           }}
           placeholder="Search name or mobile number"
         />
-        <SegmentedControl
-          size="sm"
-          value={missing}
-          onChange={(v) => {
-            setMissing(v);
-            setPage(1);
-          }}
-          options={[
-            { value: "either", label: "Any missing" },
-            { value: "birthday", label: "No birthday" },
-            { value: "anniversary", label: "No anniversary" },
-          ]}
-        />
       </Toolbar>
       <TableShell>
         <Thead>
           <Th>Donor</Th>
           <Th>Last seva</Th>
           <Th>Birthday</Th>
-          <Th>Anniversary</Th>
           <Th align="right">Save</Th>
         </Thead>
         {!data ? (
-          <SkeletonRows rows={6} cols={5} />
+          <SkeletonRows rows={6} cols={4} />
         ) : !data.rows.length ? (
           <tbody>
             <tr>
-              <td colSpan={5}>
-                <EmptyState icon="calendar" title="Nobody to add" message="Every donor here has these dates." />
+              <td colSpan={4}>
+                <EmptyState icon="calendar" title="Nobody to add" message="Every donor here has a birthday saved." />
               </td>
             </tr>
           </tbody>
@@ -329,14 +294,7 @@ function AddDates() {
                   {r.date_of_birth ? (
                     <span className="text-xs text-ink-muted">{r.date_of_birth}</span>
                   ) : (
-                    <Input type="date" max={today} value={typed[r.id]?.dob ?? ""} onChange={(e) => set(r.id, "dob", e.target.value)} className="h-9" />
-                  )}
-                </Td>
-                <Td>
-                  {r.anniversary_date ? (
-                    <span className="text-xs text-ink-muted">{r.anniversary_date}</span>
-                  ) : (
-                    <Input type="date" max={today} value={typed[r.id]?.ann ?? ""} onChange={(e) => set(r.id, "ann", e.target.value)} className="h-9" />
+                    <Input type="date" max={today} value={typed[r.id]?.dob ?? ""} onChange={(e) => set(r.id, e.target.value)} className="h-9" />
                   )}
                 </Td>
                 <Td align="right">
@@ -347,7 +305,7 @@ function AddDates() {
                       size="xs"
                       onClick={() => void save(r)}
                       loading={saving === r.id}
-                      disabled={saving !== null || !(typed[r.id]?.dob || typed[r.id]?.ann)}
+                      disabled={saving !== null || !typed[r.id]?.dob}
                     >
                       Save
                     </Button>

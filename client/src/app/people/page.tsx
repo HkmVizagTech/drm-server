@@ -204,8 +204,8 @@ export default function PeoplePage() {
         subtitle={data ? `${number(data.total)} people${hasFilters ? " found" : ""}` : undefined}
         actions={
           <>
-            <Link href="/people/occasions" className={buttonSecondary} title="Donors' birthdays and anniversaries">
-              Birthdays &amp; anniversaries
+            <Link href="/people/occasions" className={buttonSecondary} title="Donors' birthdays">
+              Donor birthdays
             </Link>
             {importSites.map((s) => (
               <Button
