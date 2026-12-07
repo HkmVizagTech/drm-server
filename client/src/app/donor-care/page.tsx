@@ -309,7 +309,15 @@ export default function DonorCarePage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Donors" title="Donor care" />
+      <PageHeader
+        eyebrow="Donors"
+        title="Donor care"
+        actions={
+          <Link href="/donor-care/results" className={buttonClass("secondary", "md")}>
+            Results
+          </Link>
+        }
+      />
 
       {/* The three lists, as cards: how many are left to call in each. */}
       <div className="grid gap-3 md:grid-cols-3">

@@ -397,3 +397,91 @@ export async function logCall(
   if (r.rowCount) clearCalling(personId);
   return (r.rowCount ?? 0) > 0;
 }
+
+/* ------------------------------------------------------------ what the calls brought in */
+
+/** A gift this soon after a connected call counts as "gave after the call". */
+export const GAVE_AFTER_DAYS = 14;
+
+export interface CareResultRow {
+  call_id: string;
+  person_id: string;
+  name: string;
+  phone: string;
+  list: CareList;
+  outcome: Outcome;
+  called_at: string;
+  called_by_name: string | null;
+  gifts: number;
+  amount: number;
+  first_gift_at: string | null;
+}
+
+export interface CareResults {
+  days: number;
+  window_days: number;
+  totals: { calls: number; donors_called: number; donors_gave: number; amount: number; gifts: number };
+  by_caller: { name: string; calls: number; donors_gave: number; amount: number }[];
+  by_list: { list: CareList; calls: number; donors_gave: number; amount: number }[];
+  /** The calls that were followed by a gift, newest first. */
+  rows: CareResultRow[];
+}
+
+/**
+ * Did Donor care work? Every connected Donor care call in the last `days` days, with what the donor gave in the
+ * GAVE_AFTER_DAYS days after it.
+ *
+ * - Only calls that reached the donor count (not "no answer", not "wrong number"): a gift ten days after a call
+ *   nobody picked up is not the call's.
+ * - A gift counts for the NEWEST connected call before it, so a donor rung twice in two weeks is not counted twice.
+ * - Any gift counts - website, QR or anything else - because a donor usually just pays after the call. The screen
+ *   says "gave after the call", not "raised by the call": it may have happened anyway, but it is the best sign there is.
+ */
+export async function careResults(days: number): Promise<CareResults> {
+  const d = Math.min(365, Math.max(1, Math.floor(days) || 30));
+  const rows = (await pool.query(
+    `SELECT k.id AS call_id, k.person_id, p.name, p.phone, k.list, k.outcome, k.called_at, u.name AS called_by_name,
+            COALESCE(g.gifts, 0)::int AS gifts, COALESCE(g.amount, 0)::float8 AS amount, g.first_gift_at
+       FROM donor_care_calls k
+       JOIN live_people p ON p.id = k.person_id
+       LEFT JOIN users u ON u.id = k.called_by
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS gifts, SUM(dn.amount) AS amount, MIN(dn.created_at) AS first_gift_at
+           FROM live_donations dn
+          WHERE dn.person_id = k.person_id
+            AND dn.created_at > k.called_at
+            AND dn.created_at <= k.called_at + make_interval(days => $2::int)
+            AND NOT EXISTS (SELECT 1 FROM donor_care_calls k2
+                             WHERE k2.person_id = k.person_id AND k2.outcome NOT IN ('no_answer', 'wrong_number')
+                               AND k2.called_at > k.called_at AND k2.called_at <= dn.created_at)
+       ) g ON TRUE
+      WHERE k.called_at >= now() - make_interval(days => $1::int)
+        AND k.outcome NOT IN ('no_answer', 'wrong_number')
+      ORDER BY k.called_at DESC
+      LIMIT 5000`,
+    [d, GAVE_AFTER_DAYS]
+  )).rows as CareResultRow[];
+
+  const sum = (xs: CareResultRow[]) => ({
+    calls: xs.length,
+    donors_gave: new Set(xs.filter((x) => x.gifts > 0).map((x) => x.person_id)).size,
+    amount: xs.reduce((a, x) => a + x.amount, 0),
+  });
+  const group = <T extends string | null>(key: (x: CareResultRow) => T) => {
+    const m = new Map<T, CareResultRow[]>();
+    for (const r of rows) m.set(key(r), [...(m.get(key(r)) ?? []), r]);
+    return [...m.entries()];
+  };
+  return {
+    days: d,
+    window_days: GAVE_AFTER_DAYS,
+    totals: {
+      ...sum(rows),
+      donors_called: new Set(rows.map((x) => x.person_id)).size,
+      gifts: rows.reduce((a, x) => a + x.gifts, 0),
+    },
+    by_caller: group((x) => x.called_by_name).map(([name, xs]) => ({ name: name ?? 'Someone', ...sum(xs) })).sort((a, b) => b.amount - a.amount),
+    by_list: group((x) => x.list).map(([list, xs]) => ({ list: list as CareList, ...sum(xs) })),
+    rows: rows.filter((x) => x.gifts > 0).slice(0, 300),
+  };
+}

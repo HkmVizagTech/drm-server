@@ -194,6 +194,29 @@ async function main() {
   r = await call('GET', `/api/donor-care/held/export.csv?run=${encodeURIComponent(run)}`, undefined, admin);
   check('the download has a header and both donors', typeof r.body === 'string' && r.body.trim().split('\n').length === 3, r.body);
 
+  // What the calls brought in: a gift within 14 days AFTER a connected call, counted once, for the newest call.
+  await pool.query(`TRUNCATE donor_care_calls, donations RESTART IDENTITY CASCADE`);
+  const X: Record<string, string> = {};
+  for (const [k, ph] of [['x1', '9000000101'], ['x2', '9000000102'], ['x3', '9000000103'], ['x4', '9000000104'], ['x5', '9000000105']]) X[k] = await p(k, ph);
+  const callAt = (who: string, outcome: string, daysAgo: number) =>
+    pool.query(`INSERT INTO donor_care_calls (person_id, list, outcome, called_by, called_at) VALUES ($1, 'stopped', $2, $3, now() - ($4 || ' days')::interval)`, [X[who], outcome, CALLER, String(daysAgo)]);
+  const gift = (who: string, amount: number, daysAgo: number) =>
+    pool.query(`INSERT INTO donations (person_id, amount, type, purpose, payment_mode, source, source_site, created_at) VALUES ($1, $2, 'one-time', 'x', 'upi', 'website', 'hkmv', now() - ($3 || ' days')::interval)`, [X[who], amount, String(daysAgo)]);
+  await callAt('x1', 'spoke', 10); await gift('x1', 1000, 3);          // gave 7 days after: counts
+  await callAt('x2', 'spoke', 20); await gift('x2', 500, 3);           // 17 days after: too late
+  await callAt('x3', 'no_answer', 10); await gift('x3', 700, 3);       // the call did not connect: left out entirely
+  await callAt('x4', 'will_give', 10); await gift('x4', 800, 12);      // the gift was BEFORE the call
+  await callAt('x5', 'spoke', 10); await callAt('x5', 'will_give', 5); await gift('x5', 1000, 3); // rung twice: counted once
+  r = await call('GET', '/api/donor-care/results?days=30', undefined, admin);
+  const T = r.body.totals;
+  check('results: 5 connected calls to 4 donors; 2 donors gave 2000 in 2 gifts (no-answer, too late and before-the-call are not counted)',
+    r.status === 200 && T.calls === 5 && T.donors_called === 4 && T.donors_gave === 2 && T.amount === 2000 && T.gifts === 2 && r.body.window_days === 14, r.body.totals);
+  check('only the calls followed by a gift are listed, and the twice-rung donor is counted for the newer call',
+    r.body.rows.length === 2 && r.body.rows.find((x: any) => x.name === 'x5').outcome === 'will_give', r.body.rows);
+  check('split by caller and by list', r.body.by_caller[0].name === 'Caller' && r.body.by_caller[0].amount === 2000 && r.body.by_list[0].list === 'stopped' && r.body.by_list[0].donors_gave === 2, { c: r.body.by_caller, l: r.body.by_list });
+  r = await call('GET', '/api/donor-care/results?days=30', undefined, devotee);
+  check('a devotee login cannot read the results', r.status === 403, r.status);
+
   server.close();
   await pool.end();
   console.log(failures ? `\n${failures} failed` : '\nall passed');

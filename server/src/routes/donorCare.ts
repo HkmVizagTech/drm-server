@@ -22,7 +22,7 @@ import { Router, Request, Response } from 'express';
 import pool from '../db/pool';
 import { authenticate, authorize } from '../middleware/auth';
 import { logCallForLead, upsertLead } from './crm';
-import { careBrief, careCsv, careList, careSummary, heldRuns, LISTS, logCall, markCalling, outcomeFor, TABS, type CareList, type CareTab } from '../services/donorCare';
+import { careBrief, careCsv, careList, careResults, careSummary, heldRuns, LISTS, logCall, markCalling, outcomeFor, TABS, type CareList, type CareTab } from '../services/donorCare';
 
 const router = Router();
 router.use(authenticate, authorize('admin', 'caller'));
@@ -85,6 +85,16 @@ router.get('/summary', async (req, res) => {
   } catch (e) {
     console.error('donorCare.summary error:', (e as Error).message);
     res.status(500).json({ error: 'Could not load the lists.' });
+  }
+});
+
+// What the calls brought in: gifts in the 14 days after each connected call. Before "/:list" so "results" is not read as a list.
+router.get('/results', async (req, res) => {
+  try {
+    res.json(await careResults(Number(req.query.days) || 30));
+  } catch (e) {
+    console.error('donorCare.results error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not load the results.' });
   }
 });
 
