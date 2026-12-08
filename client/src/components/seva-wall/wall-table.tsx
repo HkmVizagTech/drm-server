@@ -1147,7 +1147,7 @@ export default function WallTable({ view }: { view: WallView }) {
             <span className="text-[0.8125rem] text-ink-muted">
               {view === "print" && isPrinter ? `waiting ${waiting(r.donated_at)}` : shortDate(r.donated_at)}
             </span>
-            {r.origin === "manual" && <Badge tone="neutral">{r.devotee_name ? `Added by ${r.devotee_name}` : "Added by hand"}</Badge>}
+            {r.origin === "manual" && <AddedBy row={r} isAdmin={isAdmin} onChanged={() => void load()} />}
           </div>
           {(canUpload || r.crate) && (
             <div className="mt-1.5 flex items-center gap-2 text-[0.8125rem] text-ink-muted">
@@ -1505,7 +1505,7 @@ export default function WallTable({ view }: { view: WallView }) {
                     {view === "print" ? printName(r) : r.donor_name || "-"}
                     {r.origin === "manual" && (
                       <span className="ml-2 align-middle">
-                        <Badge tone="neutral">{r.devotee_name ? `Added by ${r.devotee_name}` : "Added by hand"}</Badge>
+                        <AddedBy row={r} isAdmin={isAdmin} onChanged={() => void load()} />
                       </span>
                     )}
                     {/* The honoree is what gets printed, so the donor is the small print. */}
@@ -1663,6 +1663,97 @@ export default function WallTable({ view }: { view: WallView }) {
 
 /* --------------------------------------------------------------- the dialogs */
 
+type DevoteeOption = { id: string; name: string; phone: string };
+
+/** The active devotees an admin can file a brick under (loaded once, admin only). */
+function useDevotees(): DevoteeOption[] {
+  const [list, setList] = useState<DevoteeOption[]>([]);
+  useEffect(() => {
+    apiClient
+      .get<{ devotees: DevoteeOption[] }>("/api/seva-wall/devotee-options")
+      .then((r) => setList(r.devotees))
+      .catch(() => undefined);
+  }, []);
+  return list;
+}
+
+function DevoteeSelect({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: DevoteeOption[] }) {
+  return (
+    <Select value={value} onChange={onChange} ariaLabel="Added by devotee">
+      <option value="">Not filed under a devotee</option>
+      {options.map((d) => (
+        <option key={d.id} value={d.id}>
+          {d.name} - {d.phone}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+/** "Added by <devotee>" - and, for an admin, a way to change who a hand-added brick is filed under. */
+function AddedBy({ row, isAdmin, onChanged }: { row: Row; isAdmin: boolean; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Badge tone="neutral">{row.devotee_name ? `Added by ${row.devotee_name}` : "Added by hand"}</Badge>
+      {isAdmin && (
+        <button type="button" className="ml-1.5 text-[0.75rem] font-medium text-brand-700 hover:underline" onClick={() => setOpen(true)}>
+          {row.devotee_name ? "Change" : "Add devotee"}
+        </button>
+      )}
+      {open && <ChangeDevotee row={row} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onChanged(); }} />}
+    </>
+  );
+}
+
+function ChangeDevotee({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: () => void }) {
+  const devotees = useDevotees();
+  const [id, setId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiClient.post(`/api/seva-wall/${row.ref}/devotee`, { devotee_id: id || null });
+      toast.success(id ? "Filed under the devotee" : "Taken back from the devotee", id ? "It is in their portal." : undefined);
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title="Added by devotee"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button loading={busy} onClick={() => void save()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <div className="mb-4">
+          <Alert tone="danger">{error}</Alert>
+        </div>
+      )}
+      <p className="mb-3 text-sm text-ink-muted">
+        {row.honoree_name || row.donor_name}: pick the devotee this brick belongs to. It then reads "Added by" them and shows in their devotee portal.
+        {row.devotee_name ? ` Now: ${row.devotee_name}.` : ""}
+      </p>
+      <Field label="Devotee">
+        <DevoteeSelect value={id} onChange={setId} options={devotees} />
+      </Field>
+    </Modal>
+  );
+}
+
 function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   const [f, setF] = useState({
     donor_name: "",
@@ -1672,6 +1763,8 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
     priority: "medium",
     donated_on: "",
   });
+  const devotees = useDevotees();
+  const [devoteeId, setDevoteeId] = useState("");
   const [names, setNames] = useState<string[]>([""]);
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1693,7 +1786,7 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
     setBusy(true);
     setError(null);
     try {
-      await apiClient.post("/api/seva-wall", { ...f, amount: Number(f.amount), honoree_names: names.map((n) => n.trim()) });
+      await apiClient.post("/api/seva-wall", { ...f, amount: Number(f.amount), honoree_names: names.map((n) => n.trim()), devotee_id: devoteeId || undefined });
       onAdded();
     } catch (e) {
       setError((e as Error).message);
@@ -1754,6 +1847,9 @@ function AddRecord({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
           <Input type="date" value={f.donated_on} onChange={(e) => set({ donated_on: e.target.value })} />
         </Field>
         <NamesField names={names} amount={Number(f.amount)} onChange={setNames} label="Name to print" hint="Optional - printed if given" showErrors={shown} />
+        <Field label="Added by devotee" hint="Optional - the brick shows in their devotee portal">
+          <DevoteeSelect value={devoteeId} onChange={setDevoteeId} options={devotees} />
+        </Field>
       </div>
     </Modal>
   );
@@ -1836,6 +1932,8 @@ function BulkUpload({ onClose, onDone }: { onClose: () => void; onDone: (added: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const devotees = useDevotees();
+  const [devoteeId, setDevoteeId] = useState("");
 
   const send = (s: ParsedSheet, dryRun: boolean) =>
     apiClient.post<BulkResult>("/api/seva-wall/bulk", {
@@ -1843,6 +1941,7 @@ function BulkUpload({ onClose, onDone }: { onClose: () => void; onDone: (added: 
       rows: s.rows,
       row_numbers: s.rowNumbers,
       dry_run: dryRun,
+      devotee_id: devoteeId || undefined,
     });
 
   async function choose(file: File | undefined) {
@@ -1894,6 +1993,11 @@ function BulkUpload({ onClose, onDone }: { onClose: () => void; onDone: (added: 
         </>
       }
     >
+      <div className="mb-4">
+        <Field label="Added by devotee" hint="Optional - choose before picking the file. Every brick in it is filed under this devotee and shows in their portal.">
+          <DevoteeSelect value={devoteeId} onChange={setDevoteeId} options={devotees} />
+        </Field>
+      </div>
       <input
         ref={inputRef}
         type="file"

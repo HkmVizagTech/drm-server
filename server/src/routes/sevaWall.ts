@@ -46,6 +46,7 @@
 // picture is never kept twice. The record of what happened (uploaded, replaced,
 // sent back and why) stays in seva_wall_events.
 
+import bcrypt from 'bcryptjs';
 import { Router, Request, Response, NextFunction } from 'express';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import pool from '../db/pool';
@@ -220,6 +221,36 @@ function forPrinter(row: Record<string, unknown>) {
   return { ref, donor_name, honoree_name, kind, donated_at, priority, status, review_note, reviewed_at, has_image, uploaded_at,
     has_previous_image, message_count, last_message_role, awaiting_reply, crate };
 }
+
+// The devotees an admin can file a brick under (the active list), for the "Added by" choice.
+router.get('/devotee-options', allow(...MANAGE), async (_req, res) => {
+  try {
+    const r = await pool.query(`SELECT id, name, phone FROM devotees WHERE active ORDER BY name LIMIT 2000`);
+    res.json({ devotees: r.rows });
+  } catch (err) {
+    console.error('seva-wall devotee-options error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not load the devotees.' });
+  }
+});
+
+// Change who a hand-added brick is filed under: a devotee (it reads "Added by <devotee>" and shows in their portal),
+// or nobody (back to the admin). Not for a brick that came from a donation - those belong to the donor.
+router.post('/:ref/devotee', allow(...MANAGE), async (req, res) => {
+  try {
+    const ref = String(req.params.ref);
+    if (!UUID_RE.test(ref)) return res.status(404).json({ error: 'Record not found.' });
+    const row = (await pool.query(`SELECT id FROM seva_wall_items WHERE id = $1 AND donation_id IS NULL`, [ref])).rows[0];
+    if (!row) return res.status(409).json({ error: 'Only a brick added by hand can be filed under a devotee.' });
+    const dv = await devoteeAccount(req.body?.devotee_id);
+    if (dv.error) return res.status(400).json({ error: dv.error });
+    // The devotee was never sent this brick's picture by WhatsApp (if it is approved, they see it in their table).
+    await pool.query(`UPDATE seva_wall_items SET created_by = $2, devotee_notified_at = NULL, updated_at = NOW() WHERE id = $1`, [row.id, dv.userId ?? req.user?.userId ?? null]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('seva-wall devotee error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not change the devotee.' });
+  }
+});
 
 router.get('/', allow(...LOOK), async (req, res) => {
   const role = req.user!.role;
@@ -577,6 +608,28 @@ async function duplicateOf(q: Db, r: NewRecord, opts: { againstDonations: boolea
   return null;
 }
 
+/** The sign-in account of a devotee chosen by an admin, so a brick can be filed under them ("Added by", and in
+    their own portal, which lists the bricks whose created_by is their account). A devotee who has not signed in yet
+    has no account: it is made here, exactly as the first WhatsApp sign-in would make it, and that sign-in reuses it.
+    Null when none was chosen; an error text when the choice is not a devotee on the active list. */
+async function devoteeAccount(devoteeId: unknown): Promise<{ userId: string | null; error?: string }> {
+  const id = String(devoteeId ?? '').trim();
+  if (!id) return { userId: null };
+  if (!UUID_RE.test(id)) return { userId: null, error: 'Choose a devotee from the list.' };
+  const dev = (await pool.query(`SELECT id, name, phone, user_id FROM devotees WHERE id = $1 AND active`, [id])).rows[0];
+  if (!dev) return { userId: null, error: 'That devotee is not on the active list.' };
+  if (dev.user_id) return { userId: String(dev.user_id) };
+  const email = `devotee-${dev.phone}@devotee.drm.local`;
+  const made = await pool.query(
+    `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'devotee')
+     ON CONFLICT (email) DO UPDATE SET email = users.email RETURNING id`,
+    [dev.name, email, await bcrypt.hash(randomBytes(32).toString('hex'), 8)]
+  );
+  const userId = String(made.rows[0].id);
+  await pool.query(`UPDATE devotees SET user_id = $2, updated_at = NOW() WHERE id = $1 AND user_id IS NULL`, [dev.id, userId]);
+  return { userId };
+}
+
 async function insertRecord(q: Db, r: NewRecord, userId: string | null) {
   const res = await q.query(
     `INSERT INTO seva_wall_items
@@ -642,6 +695,14 @@ async function addRecords(req: Request, res: Response, opts: { namesRequired: bo
 
   const records = splitRecord(base, names);
 
+  // An admin can file the brick under a devotee: it then reads "Added by <devotee>" and is in their portal.
+  let owner: string | null = req.user?.userId ?? null;
+  if (opts.label === 'admin' && b.devotee_id) {
+    const dv = await devoteeAccount(b.devotee_id);
+    if (dv.error) return res.status(400).json({ error: dv.error });
+    owner = dv.userId;
+  }
+
   const conn = await pool.connect();
   try {
     await conn.query('BEGIN');
@@ -653,7 +714,7 @@ async function addRecords(req: Request, res: Response, opts: { namesRequired: bo
       }
     }
     const refs: string[] = [];
-    for (const r of records) refs.push(await insertRecord(conn, r, req.user?.userId ?? null));
+    for (const r of records) refs.push(await insertRecord(conn, r, owner));
     await conn.query('COMMIT');
     res.status(201).json({ ref: refs[0], refs, added: refs.length });
   } catch (err) {
@@ -751,6 +812,9 @@ router.post('/bulk', allow(...MANAGE), async (req, res) => {
   const dryRun = req.body?.dry_run !== false;
   if (!headers.length || !rows.length) return res.status(400).json({ error: 'The file has no rows.' });
   if (rows.length > 2000) return res.status(400).json({ error: 'Upload 2,000 rows or fewer at a time.' });
+  // One devotee for the whole sheet, when the sheet is theirs: every brick is filed under them.
+  const owner = await devoteeAccount(req.body?.devotee_id);
+  if (owner.error) return res.status(400).json({ error: owner.error });
 
   // Which column is which field.
   const column: Partial<Record<keyof NewRecord, number>> = {};
@@ -820,7 +884,7 @@ router.post('/bulk', allow(...MANAGE), async (req, res) => {
       try {
         await client.query('BEGIN');
         for (const g of good) {
-          await insertRecord(client, g.record, req.user?.userId ?? null);
+          await insertRecord(client, g.record, owner.userId ?? req.user?.userId ?? null);
           added++;
         }
         await client.query('COMMIT');

@@ -1,0 +1,111 @@
+// An admin files a brick under a devotee: "Added by <devotee>" for the team, and in that devotee's own portal.
+//   NODE_ENV=development DATABASE_URL=...drm_test npx tsx scripts/test-seva-wall-devotee.ts
+import '../src/bootTimezone';
+process.env.SEVA_WALL_FROM = '2026-01-01';
+import express from 'express';
+import http from 'http';
+import pool from '../src/db/pool';
+import { generateToken, confineRole } from '../src/middleware/auth';
+import { runMigrations } from '../src/db/migrate';
+import sevaWallRoutes from '../src/routes/sevaWall';
+
+const dbName = (process.env.DATABASE_URL ?? '').split('/').pop()?.split('?')[0] ?? '';
+if (!/_test$/.test(dbName)) { console.error(`Refusing to run on "${dbName}". Use a _test database.`); process.exit(1); }
+
+let failures = 0;
+const check = (n: string, ok: boolean, d?: unknown) => {
+  console.log(`${ok ? '  ok  ' : '  FAIL'} ${n}`, ok ? '' : JSON.stringify(d)?.slice(0, 500));
+  if (!ok) failures++;
+};
+
+async function main() {
+  await runMigrations();
+  await pool.query(`TRUNCATE seva_wall_events, seva_wall_pictures, seva_wall_items, devotees, users RESTART IDENTITY CASCADE`).catch(async () => {
+    await pool.query(`TRUNCATE seva_wall_items, devotees, users RESTART IDENTITY CASCADE`);
+  });
+  const ADMIN = '11111111-1111-1111-1111-111111111111', CALLER = '33333333-3333-3333-3333-333333333333';
+  await pool.query(`INSERT INTO users (id, name, email, password_hash, role, active) VALUES ($1,'Admin','a@t','x','admin',true), ($2,'Caller','c@t','x','caller',true)`, [ADMIN, CALLER]);
+  // Radha has signed in before (has an account); Govinda never has; Old is not active.
+  const radhaUser = (await pool.query(`INSERT INTO users (name, email, password_hash, role) VALUES ('Radha Devi','devotee-9111111111@devotee.drm.local','x','devotee') RETURNING id`)).rows[0].id as string;
+  const radha = (await pool.query(`INSERT INTO devotees (name, phone, user_id) VALUES ('Radha Devi','9111111111',$1) RETURNING id`, [radhaUser])).rows[0].id as string;
+  const govinda = (await pool.query(`INSERT INTO devotees (name, phone) VALUES ('Govinda Das','9222222222') RETURNING id`)).rows[0].id as string;
+  const old = (await pool.query(`INSERT INTO devotees (name, phone, active) VALUES ('Old Devotee','9333333333', false) RETURNING id`)).rows[0].id as string;
+
+  const app = express().use(express.json());
+  app.use('/api', confineRole('devotee', ['/seva-wall/devotee-record', '/seva-wall/mine', '/auth/me']));
+  app.use('/api/seva-wall', sevaWallRoutes);
+  const server = app.listen(0); await new Promise((ok) => server.once('listening', ok));
+  const port = (server.address() as any).port;
+  const call = (method: string, path: string, tok: string, body?: unknown) => new Promise<any>((ok, bad) => {
+    const data = body ? JSON.stringify(body) : undefined;
+    const req = http.request({ port, path, method, headers: { authorization: `Bearer ${tok}`, ...(data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}) } }, (res) => { let d = ''; res.on('data', (c) => (d += c)); res.on('end', () => ok({ status: res.statusCode, body: d ? JSON.parse(d) : {} })); });
+    req.on('error', bad); if (data) req.write(data); req.end();
+  });
+  const tok = (id: string, role: string) => generateToken({ userId: id, email: 'x@t', role } as any);
+  const admin = tok(ADMIN, 'admin');
+  const rec = (n: string, extra: Record<string, unknown> = {}) => ({ donor_name: `Donor ${n}`, phone: `98000000${n}`, amount: 1500, honoree_names: [`Honoree ${n}`], ...extra });
+
+  const opts = await call('GET', '/api/seva-wall/devotee-options', admin);
+  check('admin sees the active devotees only', opts.status === 200 && opts.body.devotees.length === 2 && !opts.body.devotees.some((d: any) => d.name === 'Old Devotee'), opts.body);
+  check('a caller cannot list them', (await call('GET', '/api/seva-wall/devotee-options', tok(CALLER, 'caller'))).status === 403);
+
+  // add under a devotee who has an account
+  const a = await call('POST', '/api/seva-wall', admin, rec('01', { devotee_id: radha }));
+  check('added under a devotee', a.status === 201, a.body);
+  const row = (await pool.query(`SELECT created_by FROM seva_wall_items WHERE id = $1`, [a.body.ref])).rows[0];
+  check('the brick belongs to the devotee account', row.created_by === radhaUser, row);
+
+  // add under a devotee who never signed in: the account is made and linked, and sign-in will reuse it
+  const b = await call('POST', '/api/seva-wall', admin, rec('02', { devotee_id: govinda }));
+  const gUser = (await pool.query(`SELECT user_id FROM devotees WHERE id = $1`, [govinda])).rows[0].user_id;
+  check('a devotee with no account gets one, linked', b.status === 201 && !!gUser, b.body);
+  const gRow = (await pool.query(`SELECT created_by FROM seva_wall_items WHERE id = $1`, [b.body.ref])).rows[0];
+  check('and the brick is theirs', gRow.created_by === gUser, gRow);
+
+  // no devotee: stays the admin's own
+  const c = await call('POST', '/api/seva-wall', admin, rec('03'));
+  check('no devotee chosen: stays with the admin', (await pool.query(`SELECT created_by FROM seva_wall_items WHERE id = $1`, [c.body.ref])).rows[0].created_by === ADMIN);
+
+  const bad = await call('POST', '/api/seva-wall', admin, rec('04', { devotee_id: old }));
+  check('an inactive devotee is refused', bad.status === 400, bad.body);
+  const bad2 = await call('POST', '/api/seva-wall', admin, rec('05', { devotee_id: 'nope' }));
+  check('a made-up devotee is refused', bad2.status === 400, bad2.body);
+  check('nothing was added by the refused ones', (await pool.query(`SELECT COUNT(*)::int AS n FROM seva_wall_items`)).rows[0].n === 3);
+
+  // the devotee portal
+  const mineRadha = await call('GET', '/api/seva-wall/mine', tok(radhaUser, 'devotee'));
+  check("Radha's portal shows her brick, and only hers", mineRadha.status === 200 && mineRadha.body.rows?.length === 1 && mineRadha.body.rows[0].honoree_name === 'Honoree 01', mineRadha.body);
+  const mineG = await call('GET', '/api/seva-wall/mine', tok(gUser, 'devotee'));
+  check("Govinda's portal shows his brick", mineG.status === 200 && mineG.body.rows?.length === 1 && mineG.body.rows[0].honoree_name === 'Honoree 02', mineG.body);
+
+  // the team's list reads "Added by"
+  const list = await call('GET', '/api/seva-wall?view=all', admin);
+  const items = list.body.rows ?? [];
+  const r1 = items.find((x: any) => x.honoree_name === 'Honoree 01');
+  check('the team list says who added it', r1?.devotee_name === 'Radha Devi', items.map((x: any) => [x.honoree_name, x.devotee_name]));
+  const filtered = await call('GET', `/api/seva-wall?view=all&devotee=${radhaUser}`, admin);
+  check('and can be filtered by that devotee', (filtered.body.rows ?? []).length === 1, filtered.body.rows?.length);
+
+  // reassign an existing one, and clear it
+  const re = await call('POST', `/api/seva-wall/${c.body.ref}/devotee`, admin, { devotee_id: radha });
+  check('an existing brick can be filed under a devotee', re.status === 200 && (await call('GET', '/api/seva-wall/mine', tok(radhaUser, 'devotee'))).body.rows.length === 2, re.body);
+  const cl = await call('POST', `/api/seva-wall/${c.body.ref}/devotee`, admin, { devotee_id: null });
+  check('and taken back', cl.status === 200 && (await pool.query(`SELECT created_by FROM seva_wall_items WHERE id = $1`, [c.body.ref])).rows[0].created_by === ADMIN, cl.body);
+  check('a caller cannot reassign', (await call('POST', `/api/seva-wall/${c.body.ref}/devotee`, tok(CALLER, 'caller'), { devotee_id: radha })).status === 403);
+
+  // a whole sheet for one devotee
+  const sheet = { headers: ['Donor name', 'Phone', 'Amount', 'Name to print'], rows: [['Sheet One', '9700000001', '1500', 'Sheet Honoree One'], ['Sheet Two', '9700000002', '1500', 'Sheet Honoree Two']], row_numbers: [2, 3] };
+  const dry = await call('POST', '/api/seva-wall/bulk', admin, { ...sheet, dry_run: true, devotee_id: govinda });
+  check('dry run writes nothing', dry.status === 200 && (await pool.query(`SELECT COUNT(*)::int AS n FROM seva_wall_items`)).rows[0].n === 3, dry.body);
+  const imp = await call('POST', '/api/seva-wall/bulk', admin, { ...sheet, dry_run: false, devotee_id: govinda });
+  check('the sheet is filed under the devotee', imp.status === 200 && (await pool.query(`SELECT COUNT(*)::int AS n FROM seva_wall_items WHERE created_by = $1`, [gUser])).rows[0].n === 3, imp.body);
+  check('a bad devotee refuses the sheet', (await call('POST', '/api/seva-wall/bulk', admin, { ...sheet, dry_run: true, devotee_id: old })).status === 400);
+
+  // the other devotee cannot see them
+  check("one devotee never sees another's bricks", (await call('GET', '/api/seva-wall/mine', tok(radhaUser, 'devotee'))).body.rows.every((x: any) => !/Sheet/.test(x.honoree_name)));
+
+  server.close(); await pool.end();
+  console.log(failures ? `\n${failures} FAILED` : '\nall passed');
+  process.exit(failures ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });
