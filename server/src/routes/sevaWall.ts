@@ -50,7 +50,7 @@ import bcrypt from 'bcryptjs';
 import { Router, Request, Response, NextFunction } from 'express';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import pool from '../db/pool';
-import { mintSendToken, withCampaign } from '../services/linkCredits';
+import { personalCode, withCampaign } from '../services/linkCredits';
 import { authenticate } from '../middleware/auth';
 import { isConfigured, putObject, getObject, deleteObject, publicUrl } from '../services/storage';
 import { sendBrickToDevotee } from '../services/whatsappBrick';
@@ -1575,13 +1575,14 @@ router.post('/:ref/send-whatsapp', allow(...REVIEW), async (req, res) => {
 // themselves. The brick is approved even if the WhatsApp cannot be sent - the answer says which, and
 // the devotee sees the approved brick in their table either way.
 // The "contribute again" link for a brick's thank-you message, so the money it brings is credited right.
-//   A caller: the campaign page with a code of their own (utm_campaign), so a gift made through it counts for them
-//             (the same per-send code as Send link on a lead; the credit is made when the donation arrives).
+//   A caller: THEIR OWN link for that seva's page - the same saved link in My links, with the caller's own utm_campaign
+//             code ("radha-brick-seva"), so a gift made through it counts for them. If they have none for this page yet
+//             it is made now (once), so it also shows in their My links.
 //   An admin: the plain campaign page, no code.
 // The mandir seva has no page of its own yet, so it gets no link.
-const CONTRIBUTE_PAGE: Record<string, string> = {
-  brick: 'https://www.harekrishnavizag.org/brick-seva-campaign',
-  square: 'https://www.harekrishnavizag.org/sqft-seva-campaign',
+const CONTRIBUTE_PAGE: Record<string, { url: string; path: string; label: string; seva: string }> = {
+  brick: { url: 'https://www.harekrishnavizag.org/brick-seva-campaign', path: 'brick-seva-campaign', label: 'Brick seva', seva: 'Brick seva' },
+  square: { url: 'https://www.harekrishnavizag.org/sqft-seva-campaign', path: 'sqft-seva-campaign', label: 'Square foot seva', seva: 'Square foot seva' },
 };
 router.post('/:ref/contribution-link', allow(...REVIEW), async (req, res) => {
   try {
@@ -1591,14 +1592,42 @@ router.post('/:ref/contribution-link', allow(...REVIEW), async (req, res) => {
     if (!w) return res.status(404).json({ error: 'Record not found.' });
     const page = CONTRIBUTE_PAGE[String(w.kind)];
     if (!page) return res.json({ url: null });
-    if (req.user?.role !== 'caller' || !req.user.userId) return res.json({ url: page, tracked: false });
-    const token = mintSendToken();
-    const u = new URL(page);
-    u.searchParams.set('utm_source', 'call');
-    u.searchParams.set('utm_medium', 'whatsapp');
-    const url = withCampaign(u.toString(), token);
-    await pool.query(`INSERT INTO link_sends (token, user_id, url) VALUES ($1, $2, $3)`, [token, req.user.userId, url.slice(0, 2000)]);
-    res.json({ url, tracked: true });
+    const me = req.user?.userId;
+    if (req.user?.role !== 'caller' || !me) return res.json({ url: page.url, tracked: false });
+
+    const conn = await pool.connect();
+    try {
+      await conn.query('BEGIN');
+      // One link per caller per page, even if two clicks arrive together.
+      await conn.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`wall-contribute:${me}:${page.path}`]);
+      const own = (await conn.query(
+        `SELECT id, url FROM crm_links
+          WHERE active AND owner_user_id = $1 AND utm_campaign IS NOT NULL AND url ILIKE $2
+          ORDER BY use_count DESC, created_at LIMIT 1`,
+        [me, `%/${page.path}%`]
+      )).rows[0];
+      let link = own as { id: string; url: string } | undefined;
+      if (!link) {
+        const code = await personalCode(conn, me, page.label);
+        const u = new URL(page.url);
+        u.searchParams.set('utm_source', 'call');
+        u.searchParams.set('utm_medium', 'whatsapp');
+        const url = withCampaign(u.toString(), code);
+        link = (await conn.query(
+          `INSERT INTO crm_links (label, url, site, seva_name, owner_user_id, sort_order, created_by, utm_source, utm_medium, utm_campaign)
+           VALUES ($1, $2, 'hkmv', $3, $4, 500, $4, 'call', 'whatsapp', $5) RETURNING id, url`,
+          [page.label, url, page.seva, me, code]
+        )).rows[0];
+      }
+      await conn.query(`UPDATE crm_links SET use_count = use_count + 1, last_used_at = NOW() WHERE id = $1`, [link!.id]);
+      await conn.query('COMMIT');
+      res.json({ url: link!.url, tracked: true });
+    } catch (e) {
+      await conn.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    } finally {
+      conn.release();
+    }
   } catch (err) {
     console.error('seva-wall contribution-link error:', (err as Error).message);
     res.status(500).json({ error: 'Could not make the link.' });
