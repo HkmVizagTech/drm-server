@@ -13,6 +13,7 @@ import { dateTime, istToday, number } from "@/lib/format";
 import { Alert, Badge, Button, Card, Field, Input, Modal, PageHeader, Select, Textarea } from "@/components/ui";
 import { toast } from "@/components/toast";
 import { downloadCsv } from "@/components/whatsapp/campaigns";
+import { downloadSample } from "@/lib/spreadsheet";
 
 interface Template { name: string; language: string; body: string; paramCount: number; header: "IMAGE" | "VIDEO" | "DOCUMENT" | null }
 interface Sheet { name: string; headers: string[]; rows: string[][] }
@@ -284,6 +285,11 @@ export default function BulkSendPage() {
       setPhoneCol(guess(h, /^(mobile|phone|whatsapp|contact)(\s*(no|number|num))?\.?$/i) >= 0 ? guess(h, /^(mobile|phone|whatsapp|contact)(\s*(no|number|num))?\.?$/i) : guess(h, /mobile|phone/i));
       setAltCol(guess(h, /alt(ernate)?/i));
       setNameCol(guess(h, /^(donor\s*)?name$/i));
+      // A file made from the sample: "Variable 1" fills {{1}}, and so on.
+      setVars((vs) => vs.map((v, i) => {
+        const c = h.findIndex((x) => new RegExp(`^variable\\s*${i + 1}\\b`, "i").test(String(x).trim()));
+        return c >= 0 ? ({ mode: "col", col: c } as Var) : v;
+      }));
       if (!name) setName(f.name.replace(/\.[^.]+$/, ""));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read that file.");
@@ -312,6 +318,13 @@ export default function BulkSendPage() {
     }
   };
 
+  // The sample file: the columns the chosen template needs, with two example rows to copy.
+  const downloadTemplateSample = () => {
+    const n = tpl?.paramCount ?? 0;
+    const head = ["Mobile", "Name", ...Array.from({ length: n }, (_, i) => `Variable ${i + 1}`)];
+    const row = (num: string, who: string) => [num, who, ...Array.from({ length: n }, (_, i) => `Value for {{${i + 1}}}`)];
+    downloadSample(`bulk-send-sample${tpl ? ` - ${tpl.name}` : ""}.csv`, [head, row("98XXXXXXXX", "Example name 1"), row("98XXXXXXXX", "Example name 2")]);
+  };
   const colOptions = (sheet?.headers ?? []).map((h, i) => ({ value: String(i), label: h || `Column ${i + 1}` }));
   const sample = recipients[0];
 
@@ -367,8 +380,11 @@ export default function BulkSendPage() {
         </div>
 
         <div className="mt-5 grid gap-4 md:grid-cols-2">
-          <Field label="The list (.xlsx or .csv)" hint={fileName ? `${fileName}: ${number(sheet?.rows.length ?? 0)} rows` : "One row per person, with a mobile number column."}>
+          <Field label="The list (.xlsx or .csv)" hint={fileName ? `${fileName}: ${number(sheet?.rows.length ?? 0)} rows` : "One row per person. Columns: Mobile, Name, then Variable 1, Variable 2... for the template's {{1}}, {{2}}."}>
             <Input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => pickFile(e.target.files?.[0])} disabled={busy === "parse"} />
+            <button type="button" onClick={downloadTemplateSample} className="mt-1.5 text-sm font-medium text-brand hover:underline">
+              Download the sample file{tpl ? ` for ${tpl.name}` : ""}
+            </button>
           </Field>
           <Field label="Or paste numbers" hint="Any spacing or commas.">
             <Textarea rows={2} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="9876543210, 9123456789" />
