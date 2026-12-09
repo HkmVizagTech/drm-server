@@ -38,7 +38,7 @@ import {
   windowOpen,
   MAX_MEDIA_BYTES,
 } from '../services/whatsappChat';
-import { ingestGupshup } from '../services/gupshupChat';
+import { ingestGupshup, recordGupshupOutbound, SITE_CAMPAIGN_ID, SITE_CAMPAIGN_NAME } from '../services/gupshupChat';
 
 const router = Router();
 router.use(authenticate, authorize('admin', 'caller'));
@@ -652,6 +652,41 @@ webhookRouter.post('/gupshup', async (req, res) => {
   } catch (e) {
     console.error('gupshup webhook error:', (e as Error).message);
     res.json({ ok: true });
+  }
+});
+
+/**
+ * A message the HKM site just sent through its Gupshup number (a donation receipt, a pending-payment reminder), with what
+ * the delivery events never carry: who it went to and what it said. Same shared secret. The site reports it right after
+ * Gupshup accepts it; the chat keeps it (completing the short record a delivery event may already have made).
+ * Body: { phone, message_id, kind?: 'receipt' | 'pending', label?, text, sent_at? }
+ */
+webhookRouter.post('/gupshup-sent', async (req, res) => {
+  const want = process.env.WA_CHAT_WEBHOOK_SECRET;
+  if (!want) return res.status(503).json({ error: 'WhatsApp chat webhook is not configured (WA_CHAT_WEBHOOK_SECRET).' });
+  if (!secretOk(req.headers['x-webhook-secret'], want)) return res.status(401).json({ error: 'Unauthorized' });
+  const b = req.body ?? {};
+  const key = phoneKey(String(b.phone ?? ''));
+  const messageId = String(b.message_id ?? '').trim().slice(0, 60);
+  if (!isValidKey(key) || !messageId) return res.status(400).json({ error: 'phone and message_id are required.' });
+  const kind = String(b.kind ?? '');
+  const sentAt = b.sent_at ? new Date(String(b.sent_at)) : new Date();
+  try {
+    const r = await recordGupshupOutbound({
+      phone: key,
+      providerMsgId: messageId,
+      body: String(b.text ?? '').trim().slice(0, 4000) || null,
+      templateName: String(b.label ?? '').trim().slice(0, 120) || null,
+      campaignId: SITE_CAMPAIGN_ID,
+      campaignName: kind === 'receipt' ? 'Donation receipt (HKM site)' : kind === 'pending' ? 'Pending-payment reminder (HKM site)' : SITE_CAMPAIGN_NAME,
+      status: 'sent',
+      at: Number.isNaN(sentAt.getTime()) ? new Date() : sentAt,
+    });
+    res.json({ ok: true, stored: !!r, created: !!r?.created });
+  } catch (e) {
+    // Unlike the delivery events this tells the site it failed (it only logs it; the donor's message has gone).
+    console.error('gupshup-sent error:', (e as Error).message);
+    res.status(500).json({ error: 'Could not keep the message.' });
   }
 });
 

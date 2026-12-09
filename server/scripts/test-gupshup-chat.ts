@@ -147,6 +147,22 @@ async function main() {
   await hook(ev.text('in-9', '919822222222', 'Thank you for the receipt'));
   check('when the donor writes back, the chat joins the inbox', (await conv('9822222222')).campaign_only === false);
 
+  // ---- what the site says it sent (the wording the events never carry)
+  const siteSent = async (body: Record<string, unknown>, secret = 'test-webhook-secret') => call('POST', '/api/wa-chat-webhook/gupshup-sent', body, { 'x-webhook-secret': secret }, false);
+  check('the site report needs the secret', (await siteSent({ phone: '9855555555', message_id: 'rc-1', text: 'x' }, 'nope')).status === 401);
+  check('and a phone and message id', (await siteSent({ phone: 'abc', message_id: 'rc-1' })).status === 400);
+  const rs = await siteSent({ phone: '9855555555', message_id: 'rc-1', kind: 'receipt', label: 'Donation receipt', text: 'Donation receipt for Rs 1,500 - Brick seva sent to Radha.' });
+  const rm = await msgs('9855555555');
+  check('a receipt is kept with its wording, out of the inbox', rs.status === 200 && rm.length === 1 && /Brick seva/.test(rm[0].body) && rm[0].template_name === 'Donation receipt' && rm[0].campaign_name === 'Donation receipt (HKM site)' && (await conv('9855555555')).campaign_only === true, rm);
+  await hook(ev.tick('rc-1', '919855555555', 'delivered'));
+  await siteSent({ phone: '9855555555', message_id: 'rc-1', kind: 'receipt', label: 'Donation receipt', text: 'Donation receipt for Rs 1,500 - Brick seva sent to Radha.' });
+  const rm2 = await msgs('9855555555');
+  check('its delivery tick follows, and a repeat report adds nothing', rm2.length === 1 && rm2[0].status === 'delivered', rm2);
+  await hook(ev.tick('rc-2', '919866666666', 'sent'));
+  await siteSent({ phone: '9866666666', message_id: 'rc-2', kind: 'pending', label: 'Pending-payment reminder', text: 'Reminder: Rs 500 for Gau seva is waiting for Hari.' });
+  const pm = await msgs('9866666666');
+  check('a tick that came first is completed by the report', pm.length === 1 && /Gau seva/.test(pm[0].body) && pm[0].campaign_name === 'Pending-payment reminder (HKM site)', pm);
+
   // ---- DRM's own thank-you, recorded after its event already arrived
   await hook(ev.tick('thanks-1', '919844444444', 'delivered'));
   const rec = await recordGupshupOutbound({ phone: '9844444444', providerMsgId: 'thanks-1', body: 'Thank-you message sent for Annadana (template).', templateName: 'WhatsApp thanks', campaignId: 'wa-thanks', campaignName: 'WhatsApp thanks (Gupshup)', status: 'sent' });
