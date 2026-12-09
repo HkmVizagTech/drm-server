@@ -370,9 +370,58 @@ export const flaxxaProvider: WaProvider = {
   },
 };
 
-/** The provider in use. A second one (Gupshup) is added here and chosen per conversation. */
-export function providerFor(_name = 'flaxxa'): WaProvider {
-  return flaxxaProvider;
+/* ---------------------------------------------------------------- Gupshup (the second number) */
+
+export type Channel = 'flaxxa' | 'gupshup';
+
+const GUPSHUP_NOT_YET = 'Only text can be sent from the Gupshup number here. For a picture or a template, use the Flaxxa number.';
+const gupshupNo = (): SendResult => ({ ok: false, reason: 'rejected', detail: GUPSHUP_NOT_YET });
+
+export const gupshupConfigured = (): boolean => !!(process.env.GUPSHUP_API_KEY && process.env.GUPSHUP_APP_NAME && process.env.GUPSHUP_SOURCE_NUMBER);
+
+/**
+ * The Gupshup number (the one the site's receipts and reminders go from). Free text only, and only inside the
+ * 24 hours after the donor wrote to THAT number - WhatsApp refuses it otherwise and the message shows as failed.
+ * Pictures and templates are not sent through here yet.
+ */
+export const gupshupProvider: WaProvider = {
+  name: 'gupshup',
+  configured: gupshupConfigured,
+  async sendText(to, text) {
+    if (!gupshupConfigured()) return { ok: false, reason: 'not_configured', detail: 'Gupshup is not set up on this server' };
+    const form = new URLSearchParams();
+    form.set('channel', 'whatsapp');
+    form.set('source', String(process.env.GUPSHUP_SOURCE_NUMBER).replace(/\D/g, ''));
+    form.set('destination', to);
+    form.set('src.name', String(process.env.GUPSHUP_APP_NAME));
+    form.set('message', JSON.stringify({ type: 'text', text }));
+    try {
+      const res = await fetch('https://api.gupshup.io/wa/api/v1/msg', {
+        method: 'POST',
+        headers: { apikey: String(process.env.GUPSHUP_API_KEY), 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: form.toString(),
+        signal: AbortSignal.timeout(20000),
+      });
+      const raw = await res.text();
+      let body: Record<string, unknown> = {};
+      try { body = JSON.parse(raw); } catch { /* reported below */ }
+      if (res.ok && body.status === 'submitted' && body.messageId) return { ok: true, providerMsgId: String(body.messageId), wamid: null };
+      return { ok: false, reason: 'rejected', detail: String(body.message ?? body.reason ?? raw.slice(0, 200) ?? `HTTP ${res.status}`).slice(0, 200) };
+    } catch (e) {
+      return { ok: false, reason: 'failed', detail: (e as Error).message };
+    }
+  },
+  sendMedia: async () => gupshupNo(),
+  sendTemplate: async () => gupshupNo(),
+  sendTemplateWithMedia: async () => gupshupNo(),
+  sendTemplateWithLink: async () => gupshupNo(),
+  listTemplates: async () => [],
+  messageError: async () => null,
+};
+
+/** The provider for a number: Flaxxa unless the Gupshup number is asked for. */
+export function providerFor(name: Channel | string = 'flaxxa'): WaProvider {
+  return name === 'gupshup' ? gupshupProvider : flaxxaProvider;
 }
 
 let templateCache: { at: number; list: TemplateInfo[] } | null = null;
@@ -469,6 +518,8 @@ export interface Conversation {
   last_message_text: string | null;
   last_message_dir: string | null;
   last_inbound_at: string | null;
+  /** When the donor last wrote to the Gupshup number (its own 24-hour window). */
+  gupshup_last_inbound_at?: string | null;
   unread_count: number;
   opted_out: boolean;
 }
@@ -605,7 +656,7 @@ async function adoptWamid(recipientKey: string, wamid: string): Promise<boolean>
     `UPDATE wa_messages m SET wamid = $2
       WHERE m.id = (
         SELECT m2.id FROM wa_messages m2 JOIN wa_conversations c ON c.id = m2.conversation_id
-         WHERE c.phone = $1 AND m2.direction = 'outbound' AND m2.wamid IS NULL AND m2.status IN ('queued', 'sent')
+         WHERE c.phone = $1 AND m2.direction = 'outbound' AND m2.wamid IS NULL AND m2.status IN ('queued', 'sent') AND m2.channel = 'flaxxa'
            AND NOT EXISTS (SELECT 1 FROM wa_messages x WHERE x.wamid = $2)
            AND m2.created_at > NOW() - INTERVAL '2 hours'
          ORDER BY m2.created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED)
@@ -621,7 +672,7 @@ export async function reconcilePending(conversationId: string): Promise<void> {
     await pool.query(
       `SELECT id, provider_msg_id FROM wa_messages
         WHERE conversation_id = $1 AND direction = 'outbound' AND status IN ('queued', 'sent') AND wamid IS NULL
-          AND provider_msg_id IS NOT NULL AND created_at < NOW() - INTERVAL '15 seconds' AND created_at > NOW() - INTERVAL '6 hours'
+          AND channel = 'flaxxa' AND provider_msg_id IS NOT NULL AND created_at < NOW() - INTERVAL '15 seconds' AND created_at > NOW() - INTERVAL '6 hours'
         ORDER BY created_at DESC LIMIT 5`,
       [conversationId]
     )
@@ -898,7 +949,7 @@ export interface MessageRow {
   id: string; conversation_id: string; direction: string; msg_type: string; body: string | null;
   media_key: string | null; media_mime: string | null; media_name: string | null; media_size: number | null;
   template_name: string | null; status: string; error: string | null; sent_by: string | null;
-  created_at: string; delivered_at: string | null; read_at: string | null;
+  created_at: string; delivered_at: string | null; read_at: string | null; channel?: string;
 }
 
 export type SendOutcome =
@@ -918,12 +969,12 @@ export function sendAllowed(userId: string, now = Date.now()): boolean {
 }
 
 export type OutboundInput =
-  | { kind: 'text'; text: string; clientRef?: string; wallRef?: string }
-  | { kind: 'media'; bytes: Buffer; mime: string; filename: string; caption?: string; clientRef?: string; wallRef?: string }
-  | { kind: 'template'; name: string; language: string; params: string[]; file?: { bytes: Buffer; mime: string; filename: string }; clientRef?: string; wallRef?: string };
+  | { kind: 'text'; text: string; clientRef?: string; wallRef?: string; channel?: Channel }
+  | { kind: 'media'; bytes: Buffer; mime: string; filename: string; caption?: string; clientRef?: string; wallRef?: string; channel?: Channel }
+  | { kind: 'template'; name: string; language: string; params: string[]; file?: { bytes: Buffer; mime: string; filename: string }; clientRef?: string; wallRef?: string; channel?: Channel };
 
 const MESSAGE_COLS = `id, conversation_id, direction, msg_type, body, media_key, media_mime, media_name, media_size,
-  template_name, status, error, sent_by, created_at, delivered_at, read_at`;
+  template_name, status, error, sent_by, created_at, delivered_at, read_at, channel`;
 
 /** Send one message to a conversation, with every rule applied. */
 export async function sendOutbound(conv: Conversation, userId: string, input: OutboundInput): Promise<SendOutcome> {
@@ -933,8 +984,12 @@ export async function sendOutbound(conv: Conversation, userId: string, input: Ou
   const allow = (process.env.WA_SEND_ALLOWLIST ?? '').split(',').map((x) => phoneKey(x)).filter(Boolean);
   if (allow.length && !allow.includes(conv.phone)) return fail(403, 'test_mode', `Test mode: this server may only message ${allow.map((a) => '+91 ' + a).join(', ')}.`);
   if (!sendAllowed(userId)) return fail(429, 'slow_down', 'Too many messages in a minute. Wait a little and try again.');
-  const provider = providerFor();
-  if (!provider.configured()) return fail(503, 'not_configured', 'WhatsApp is not set up on this server yet (FLAXXA_TOKEN).');
+  const channel: Channel = input.channel === 'gupshup' ? 'gupshup' : 'flaxxa';
+  const provider = providerFor(channel);
+  if (!provider.configured()) {
+    return fail(503, 'not_configured', channel === 'gupshup' ? 'The Gupshup number is not set up on this server yet (GUPSHUP_API_KEY, GUPSHUP_APP_NAME, GUPSHUP_SOURCE_NUMBER).' : 'WhatsApp is not set up on this server yet (FLAXXA_TOKEN).');
+  }
+  if (channel === 'gupshup' && input.kind !== 'text') return fail(400, 'gupshup_text_only', GUPSHUP_NOT_YET);
 
   const clientRef = input.clientRef ? String(input.clientRef).slice(0, 64) : null;
   if (clientRef) {
@@ -1007,10 +1062,10 @@ export async function sendOutbound(conv: Conversation, userId: string, input: Ou
   let msgId: string;
   try {
     const ins = await pool.query(
-      `INSERT INTO wa_messages (conversation_id, direction, msg_type, body, media_key, media_mime, media_name, media_size, template_name, status, sent_by, client_ref, wall_item_id)
+      `INSERT INTO wa_messages (conversation_id, direction, msg_type, body, media_key, media_mime, media_name, media_size, template_name, status, sent_by, client_ref, wall_item_id, channel)
        VALUES ($1, 'outbound', $2, $3, $4, $5, $6, $7, $8, 'queued', $9, $10,
-               (SELECT id FROM seva_wall_items WHERE (id::text = $11 OR donation_id::text = $11) LIMIT 1)) RETURNING id`,
-      [conv.id, msgType, body, mediaKey, mediaMime, mediaName, mediaSize, templateName, userId, clientRef, input.wallRef && /^[0-9a-f-]{36}$/i.test(input.wallRef) ? input.wallRef : null]
+               (SELECT id FROM seva_wall_items WHERE (id::text = $11 OR donation_id::text = $11) LIMIT 1), $12) RETURNING id`,
+      [conv.id, msgType, body, mediaKey, mediaMime, mediaName, mediaSize, templateName, userId, clientRef, input.wallRef && /^[0-9a-f-]{36}$/i.test(input.wallRef) ? input.wallRef : null, channel]
     );
     msgId = ins.rows[0].id;
   } catch (e) {
@@ -1050,7 +1105,7 @@ export async function sendOutbound(conv: Conversation, userId: string, input: Ou
 export async function recordSentElsewhere(
   rawPhone: string,
   userId: string | null,
-  m: { templateName: string | null; body: string; image?: { bytes: Buffer; mime: string; filename: string }; wamid?: string | null; error?: string; at?: Date }
+  m: { templateName: string | null; body: string; image?: { bytes: Buffer; mime: string; filename: string }; wamid?: string | null; error?: string; at?: Date; channel?: Channel; providerMsgId?: string | null }
 ): Promise<void> {
   try {
     const conv = await ensureConversation(rawPhone);
@@ -1058,12 +1113,13 @@ export async function recordSentElsewhere(
     const mediaKey = m.image ? await saveMedia(m.image.bytes, m.image.mime, m.image.filename) : null;
     const body = m.body.trim().slice(0, MAX_TEXT) || null;
     await pool.query(
-      `INSERT INTO wa_messages (conversation_id, direction, msg_type, body, media_key, media_mime, media_name, media_size, template_name, status, error, sent_by, wamid, created_at, status_at)
-       VALUES ($1, 'outbound', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, NOW()), COALESCE($13, NOW()))`,
+      `INSERT INTO wa_messages (conversation_id, direction, msg_type, body, media_key, media_mime, media_name, media_size, template_name, status, error, sent_by, wamid, created_at, status_at, channel, provider_msg_id)
+       VALUES ($1, 'outbound', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, NOW()), COALESCE($13, NOW()), $14, $15)`,
       [
         conv.id, mediaKey ? 'image' : 'template', body, mediaKey,
         mediaKey ? m.image!.mime : null, mediaKey ? m.image!.filename : null, mediaKey ? m.image!.bytes.length : null,
         m.templateName, m.error ? 'failed' : 'sent', m.error ? m.error.slice(0, 300) : null, userId, m.wamid || null, m.at ?? null,
+        m.channel ?? 'flaxxa', m.providerMsgId ?? null,
       ]
     );
     await pool.query(

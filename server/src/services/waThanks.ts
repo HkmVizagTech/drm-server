@@ -32,6 +32,7 @@
 // sender number come from the server's environment, as on the site.
 
 import pool from '../db/pool';
+import { recordGupshupOutbound } from './gupshupChat';
 import { APP_TIMEZONE } from '../bootTimezone';
 
 export interface ThanksSettings {
@@ -442,6 +443,16 @@ export async function thanksTick(fetcher: typeof fetch = fetch): Promise<{ queue
           `UPDATE wa_thanks_sends SET status = 'sent', sent_at = NOW(), message_id = $2, error = NULL WHERE id = $1`,
           [row.id, r.messageId]
         );
+        // Show it in the donor's chat on the Gupshup number (kept out of the inbox: it is a campaign message).
+        await recordGupshupOutbound({
+          phone: row.phone,
+          providerMsgId: r.messageId!,
+          body: `Thank-you message sent${row.seva ? ` for ${row.seva}` : ''} (template).`,
+          templateName: 'WhatsApp thanks',
+          campaignId: 'wa-thanks',
+          campaignName: 'WhatsApp thanks (Gupshup)',
+          status: 'sent',
+        }).catch((e) => console.error('wa-thanks chat record failed:', (e as Error).message));
       } else {
         out.failed++;
         await pool.query(`UPDATE wa_thanks_sends SET status = 'failed', error = $2 WHERE id = $1`, [row.id, r.error?.slice(0, 500)]);

@@ -3733,3 +3733,11 @@ CREATE TABLE IF NOT EXISTS birthday_greetings (
 CREATE INDEX IF NOT EXISTS idx_birthday_greetings_day ON birthday_greetings (sent_on);
 -- Why a donor was NOT sent the greeting (they had just given): shown on the greeting tab, and keeps the check from asking again.
 ALTER TABLE birthday_greetings ADD COLUMN IF NOT EXISTS skipped TEXT;
+
+/* The second WhatsApp number: Gupshup (the one the HKM site sends receipts and reminders from). A message is kept
+   with the number it went through (channel). The 24-hour window belongs to a number: a donor who wrote to the
+   Gupshup number has opened the window on THAT number only, so its own time is kept (gupshup_last_inbound_at;
+   last_inbound_at stays the Flaxxa number's). */
+ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS channel VARCHAR(10) NOT NULL DEFAULT 'flaxxa';
+ALTER TABLE wa_conversations ADD COLUMN IF NOT EXISTS gupshup_last_inbound_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_wa_msg_provider_gs ON wa_messages (provider_msg_id) WHERE channel = 'gupshup' AND provider_msg_id IS NOT NULL;

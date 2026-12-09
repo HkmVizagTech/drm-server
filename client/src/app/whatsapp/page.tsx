@@ -37,7 +37,11 @@ interface Conv {
   opted_out: boolean;
   window_open: boolean;
   window_ends_at: string | null;
+  /** The Gupshup number has its own 24 hours: they start when the donor writes to that number. */
+  gupshup_window_open?: boolean;
+  gupshup_window_ends_at?: string | null;
 }
+type Channel = "flaxxa" | "gupshup";
 interface Msg {
   id: string;
   direction: "inbound" | "outbound";
@@ -48,6 +52,8 @@ interface Msg {
   media_size: number | null;
   template_name: string | null;
   campaign_name?: string | null;
+  /** Which of the temple's two numbers it went through. */
+  channel?: Channel;
   status: string;
   error: string | null;
   created_at: string;
@@ -500,7 +506,9 @@ function ChatInner() {
   const [tplParams, setTplParams] = useState<string[]>([]);
   const [newOpen, setNewOpen] = useState(false);
   const [team, setTeam] = useState<Team[]>([]);
-  const [status, setStatus] = useState<{ configured: boolean; receiving: boolean } | null>(null);
+  const [status, setStatus] = useState<{ configured: boolean; receiving: boolean; gupshup?: { configured: boolean } } | null>(null);
+  // Which number a typed message goes from. Opens on the number the donor last wrote to.
+  const [channel, setChannel] = useState<Channel>("flaxxa");
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -546,7 +554,7 @@ function ChatInner() {
   }, [loadList, q]);
 
   useEffect(() => {
-    apiClient.get<{ configured: boolean; receiving: boolean }>("/api/wa-chat/status").then(setStatus).catch(() => undefined);
+    apiClient.get<{ configured: boolean; receiving: boolean; gupshup?: { configured: boolean } }>("/api/wa-chat/status").then(setStatus).catch(() => undefined);
     apiClient.get<{ users: Team[] }>("/api/wa-chat/team").then((r) => setTeam(r.users)).catch(() => undefined);
   }, []);
   useEffect(() => {
@@ -669,6 +677,7 @@ function ChatInner() {
       setMsgs(r.messages);
       setMore(r.more);
       cursor.current = r.server_time;
+      setChannel([...r.messages].reverse().find((m) => m.direction === "inbound")?.channel === "gupshup" ? "gupshup" : "flaxxa");
       if (c.unread_count > 0) {
         void apiClient.post(`/api/wa-chat/conversations/${c.id}/read`, {}).then(() => setConvs((l) => l.map((x) => (x.id === c.id ? { ...x, unread_count: 0 } : x))));
       }
@@ -799,7 +808,7 @@ function ChatInner() {
     if (!current || sending) return;
     setSending(true);
     try {
-      applySent(await apiClient.post(`/api/wa-chat/conversations/${current.id}/messages`, { text, client_ref: ref }));
+      applySent(await apiClient.post(`/api/wa-chat/conversations/${current.id}/messages`, { text, client_ref: ref, channel: onGupshup ? "gupshup" : "flaxxa" }));
       setDraft("");
     } catch (e) {
       const err = e as Error & { code?: string };
@@ -832,6 +841,8 @@ function ChatInner() {
 
   function pickFile(f: File | undefined | null) {
     if (!f) return;
+    // A picture or file can only go from the Flaxxa number, so attaching one switches to it.
+    if (channel === "gupshup") setChannel("flaxxa");
     if (f.size > MAX_MB * 1048576) return toast(`That file is larger than ${MAX_MB} MB.`, { tone: "danger" });
     const reader = new FileReader();
     reader.onload = () => {
@@ -897,6 +908,11 @@ function ChatInner() {
   // WhatsApp's call (DRM only knows replies it has seen); a refusal comes back on the bubble with the reason.
   const canType = !!current && !current.opted_out;
   const replied = !!current && current.window_open && windowMs > 0;
+  const gsMs = current?.gupshup_window_ends_at ? new Date(current.gupshup_window_ends_at).getTime() - now : 0;
+  const gsReplied = !!current && !!current.gupshup_window_open && gsMs > 0;
+  const hasGupshup = !!status?.gupshup?.configured;
+  // Only text can be sent from the Gupshup number: a picture or a template needs the Flaxxa one.
+  const onGupshup = hasGupshup && channel === "gupshup";
   const totalUnread = convs.reduce((n, c) => n + (c.unread_count > 0 ? 1 : 0), 0);
 
   return (
@@ -1004,7 +1020,12 @@ function ChatInner() {
                 </span>
               </button>
               <div className="hidden items-center gap-2 sm:flex">
-                {current.opted_out ? <Badge tone="danger">Said STOP</Badge> : replied ? <Badge tone="good" dot>Replied · {leftLabel(windowMs)} left to chat freely</Badge> : null}
+                {current.opted_out ? <Badge tone="danger">Said STOP</Badge> : (
+                  <>
+                    {replied && <Badge tone="good" dot>{hasGupshup ? "Flaxxa · " : ""}Replied · {leftLabel(windowMs)} left to chat freely</Badge>}
+                    {gsReplied && <Badge tone="good" dot>Gupshup · Replied · {leftLabel(gsMs)} left to chat freely</Badge>}
+                  </>
+                )}
               </div>
               {isAdmin ? (
                 <select aria-label="Assigned to" className="h-8 max-w-36 rounded-control border border-line-strong bg-surface px-2 text-xs" value={current.assigned_to ?? ""} onChange={(e) => void assign(e.target.value || null)}>
@@ -1055,6 +1076,7 @@ function ChatInner() {
                     <div className={`flex ${out ? "justify-end" : "justify-start"} ${groupStart ? "mt-4" : "mt-1.5"}`}>
                       <div className={`relative max-w-[82%] rounded-[20px] px-3.5 py-2 text-[0.9688rem] leading-snug sm:max-w-[68%] ${out ? `rounded-br-md ${m.status === "failed" ? "bg-red-50 text-ink ring-1 ring-red-200" : "bg-brand-600 text-white"}` : "rounded-bl-md bg-white text-ink shadow-[0_1px_1px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.06]"}`}>
                         {out && groupStart && m.sent_by_name && <p className={`mb-0.5 text-2xs font-semibold ${m.status === "failed" ? "text-brand-700" : "text-white/75"}`}>{m.sent_by_name}</p>}
+                        {m.channel === "gupshup" && <p className={`mb-0.5 text-2xs font-semibold uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/80" : "text-ink-soft"}`}>Gupshup number</p>}
                         {m.campaign_name ? (
                           <p className={`mb-0.5 text-2xs font-medium uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`} title={m.template_name ? `Template ${m.template_name}` : undefined}>Campaign · {m.campaign_name}</p>
                         ) : m.template_name ? (
@@ -1104,9 +1126,24 @@ function ChatInner() {
                 <Alert tone="warn">This donor wrote STOP. DRM will not message them until they write START.</Alert>
               ) : !showTpl ? (
                 <div className="space-y-2">
-                  {!replied && (
+                  {hasGupshup && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-ink-muted">Send from</span>
+                      <div role="radiogroup" aria-label="Send from which number" className="inline-flex rounded-full bg-neutral-200/70 p-0.5">
+                        {([["flaxxa", "Flaxxa number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
+                          <button key={k} type="button" role="radio" aria-checked={channel === k} onClick={() => { setChannel(k); if (k === "gupshup") setFile(null); }} className={`rounded-full px-3 py-1 font-medium transition-all ${channel === k ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"}`}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {onGupshup && <span className="text-ink-faint">Text only from this number</span>}
+                    </div>
+                  )}
+                  {!(onGupshup ? gsReplied : replied) && (
                     <p className="text-xs text-amber-700">
-                      No reply from this person in the last 24 hours. WhatsApp may refuse a normal message - if it does, the message shows why and you can send a template (📋).
+                      {onGupshup
+                        ? "This person has not written to the Gupshup number in the last 24 hours. WhatsApp may refuse a normal message - if it does, the message shows why. Switch to the Flaxxa number to send a template."
+                        : "No reply from this person in the last 24 hours. WhatsApp may refuse a normal message - if it does, the message shows why and you can send a template (📋)."}
                     </p>
                   )}
                   {file && (
@@ -1125,8 +1162,8 @@ function ChatInner() {
                   )}
                   <div className="flex items-end gap-2">
                     <input ref={fileInput} type="file" accept={ACCEPT} className="hidden" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
-                    <button type="button" onClick={() => fileInput.current?.click()} aria-label="Attach a picture or file" title="Attach a picture or file" className="grid h-10 w-10 flex-none place-items-center rounded-full text-ink-muted hover:bg-sunken hover:text-ink"><Paperclip /></button>
-                    <button type="button" onClick={() => setShowTpl(true)} aria-label="Send a template" title="Send an approved template" className="grid h-10 w-10 flex-none place-items-center rounded-full text-ink-muted hover:bg-sunken hover:text-ink"><Icon name="fileText" size={18} /></button>
+                    <button type="button" disabled={onGupshup} onClick={() => fileInput.current?.click()} aria-label="Attach a picture or file" title={onGupshup ? "Pictures go from the Flaxxa number" : "Attach a picture or file"} className="grid h-10 w-10 flex-none place-items-center rounded-full text-ink-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent"><Paperclip /></button>
+                    <button type="button" disabled={onGupshup} onClick={() => setShowTpl(true)} aria-label="Send a template" title={onGupshup ? "Templates go from the Flaxxa number" : "Send an approved template"} className="grid h-10 w-10 flex-none place-items-center rounded-full text-ink-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent"><Icon name="fileText" size={18} /></button>
                     <button type="button" onClick={() => setQuickOpen((v) => !v)} aria-label="Quick replies" title="Quick replies" className={`grid h-10 w-10 flex-none place-items-center rounded-full hover:bg-sunken ${quickOpen ? "bg-brand-50 text-brand-700" : "text-ink-muted hover:text-ink"}`}><Icon name="sparkle" size={18} /></button>
                     <Textarea
                       rows={Math.min(8, Math.max(1, draft.split("\n").length))}

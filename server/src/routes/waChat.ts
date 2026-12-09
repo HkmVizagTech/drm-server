@@ -22,6 +22,7 @@ import {
   Conversation,
   chatTemplates,
   ensureConversation,
+  gupshupConfigured,
   ingestWebhook,
   recordCampaignSends,
   CAMPAIGN_BATCH_MAX,
@@ -37,6 +38,7 @@ import {
   windowOpen,
   MAX_MEDIA_BYTES,
 } from '../services/whatsappChat';
+import { ingestGupshup } from '../services/gupshupChat';
 
 const router = Router();
 router.use(authenticate, authorize('admin', 'caller'));
@@ -59,6 +61,9 @@ function shape(c: Conversation & { assigned_name?: string | null; person_name?: 
     opted_out: c.opted_out,
     window_open: windowOpen(c),
     window_ends_at: windowEndsAt(c),
+    // The Gupshup number has its own 24 hours: they start when the donor writes to THAT number.
+    gupshup_window_open: windowOpen({ last_inbound_at: c.gupshup_last_inbound_at ?? null }),
+    gupshup_window_ends_at: windowEndsAt({ last_inbound_at: c.gupshup_last_inbound_at ?? null }),
   };
 }
 
@@ -126,6 +131,8 @@ router.get('/status', (_req, res) => {
     provider: providerFor().name,
     max_media_mb: Math.floor(MAX_MEDIA_BYTES / 1048576),
     receiving: !!process.env.WA_CHAT_WEBHOOK_SECRET,
+    // The second number. Text can be sent from it; pictures and templates only from Flaxxa.
+    gupshup: { configured: gupshupConfigured() },
   });
 });
 
@@ -223,7 +230,7 @@ router.get('/conversations/:id/messages', async (req, res) => {
   if (!c) return res.status(404).json({ error: 'Conversation not found' });
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
   const cols = `m.id, m.direction, m.msg_type, m.body, m.media_mime, m.media_name, m.media_size, m.template_name, m.status, m.error,
-                m.created_at, m.delivered_at, m.read_at, m.campaign_name, (m.media_key IS NOT NULL) AS has_media, m.media_blocked, (m.media_src_url IS NOT NULL) AS media_pending_src,
+                m.created_at, m.delivered_at, m.read_at, m.campaign_name, m.channel, (m.media_key IS NOT NULL) AS has_media, m.media_blocked, (m.media_src_url IS NOT NULL) AS media_pending_src,
                 u.name AS sent_by_name, wi.share_token AS wall_share_token`;
   const from = `FROM wa_messages m LEFT JOIN users u ON u.id = m.sent_by LEFT JOIN seva_wall_items wi ON wi.id = m.wall_item_id WHERE m.conversation_id = $1`;
   let rows;
@@ -297,7 +304,7 @@ async function send(req: Request, res: Response, build: (c: Conversation) => Pro
 router.post('/conversations/:id/messages', (req, res) =>
   send(req, res, async () => {
     if (typeof req.body?.text !== 'string') return 'Type a message first.';
-    return { kind: 'text', text: req.body.text, clientRef: req.body?.client_ref };
+    return { kind: 'text', text: req.body.text, clientRef: req.body?.client_ref, channel: req.body?.channel === 'gupshup' ? 'gupshup' : 'flaxxa' };
   }).catch((e) => { console.error('waChat.send error:', e); res.status(500).json({ error: 'Could not send. Try again.' }); })
 );
 
@@ -311,6 +318,7 @@ router.post('/conversations/:id/media', (req, res) =>
       kind: 'media', bytes: Buffer.from(b64, 'base64'), mime: String(req.body?.mime ?? ''),
       filename: String(req.body?.filename ?? 'file').slice(0, 200), caption: typeof req.body?.caption === 'string' ? req.body.caption : '',
       clientRef: req.body?.client_ref, wallRef: req.body?.wall_ref ? String(req.body.wall_ref) : undefined,
+      channel: req.body?.channel === 'gupshup' ? 'gupshup' : 'flaxxa',
     };
   }).catch((e) => { console.error('waChat.media error:', e); res.status(500).json({ error: 'Could not send. Try again.' }); })
 );
@@ -324,6 +332,7 @@ router.post('/conversations/:id/template', (req, res) =>
       kind: 'template', name: String(req.body.name), language: String(req.body.language ?? 'en'),
       params: Array.isArray(req.body.params) ? req.body.params.map(String) : [], clientRef: req.body?.client_ref,
       wallRef: req.body?.wall_ref ? String(req.body.wall_ref) : undefined,
+      channel: req.body?.channel === 'gupshup' ? 'gupshup' : 'flaxxa',
       file: b64 ? { bytes: Buffer.from(b64, 'base64'), mime: String(req.body?.mime ?? ''), filename: String(req.body?.filename ?? 'file').slice(0, 200) } : undefined,
     };
   }).catch((e) => { console.error('waChat.template error:', e); res.status(500).json({ error: 'Could not send. Try again.' }); })
@@ -625,6 +634,23 @@ webhookRouter.post('/', async (req, res) => {
     res.json({ ok: true, ...r });
   } catch (e) {
     console.error('wa webhook error:', (e as Error).message);
+    res.json({ ok: true });
+  }
+});
+
+/**
+ * Events from the Gupshup number, passed on by the HKM site (Gupshup has one callback address and it is the site's).
+ * Same shared secret as above. Body: Gupshup's own callback JSON, untouched. See services/gupshupChat.ts.
+ */
+webhookRouter.post('/gupshup', async (req, res) => {
+  const want = process.env.WA_CHAT_WEBHOOK_SECRET;
+  if (!want) return res.status(503).json({ error: 'WhatsApp chat webhook is not configured (WA_CHAT_WEBHOOK_SECRET).' });
+  if (!secretOk(req.headers['x-webhook-secret'], want)) return res.status(401).json({ error: 'Unauthorized' });
+  try {
+    const r = await ingestGupshup(req.body);
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    console.error('gupshup webhook error:', (e as Error).message);
     res.json({ ok: true });
   }
 });
