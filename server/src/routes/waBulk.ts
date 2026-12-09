@@ -7,6 +7,8 @@
 //   GET  /:id                  one send's progress and why messages failed
 //   POST /:id/test             { phones: [...] } send it to up to 5 of the office's own numbers first
 //   POST /:id/start            send to the whole list (also resumes a paused send)
+//   POST /:id/schedule         { at } (ISO time) send to the whole list by itself at that time
+//   POST /:id/unschedule       back to ready
 //   POST /:id/pause | /cancel
 //   GET  /:id/failed.csv       the numbers that failed
 
@@ -22,7 +24,9 @@ import {
   getBulkSend,
   listBulkSends,
   pauseBulkSend,
+  scheduleBulkSend,
   startBulkSend,
+  unscheduleBulkSend,
   testBulkSend,
 } from '../services/waBulkSend';
 
@@ -104,7 +108,19 @@ router.post('/:id/test', async (req, res) => {
   }
 });
 
+router.post('/:id/schedule', async (req, res) => {
+  try {
+    if (!UUID.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
+    const at = new Date(String(req.body?.at ?? ''));
+    if (!(await scheduleBulkSend(req.params.id, at))) return res.status(409).json({ error: 'This send cannot be scheduled now.' });
+    res.json(await getBulkSend(req.params.id));
+  } catch (e) {
+    fail(res, e, 'schedule');
+  }
+});
+
 for (const [path, fn, msg] of [
+  ['unschedule', unscheduleBulkSend, 'This send is not scheduled.'],
   ['start', startBulkSend, 'This send cannot be started now.'],
   ['pause', pauseBulkSend, 'This send is not sending.'],
   ['cancel', cancelBulkSend, 'This send has already finished.'],

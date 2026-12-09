@@ -18,7 +18,7 @@ interface Template { name: string; language: string; body: string; paramCount: n
 interface Sheet { name: string; headers: string[]; rows: string[][] }
 interface Send {
   id: string; campaign_id: string; name: string; template_name: string; language: string; template_body: string | null;
-  header_kind: string | null; status: "ready" | "sending" | "paused" | "done" | "cancelled"; note: string | null;
+  header_kind: string | null; status: "ready" | "scheduled" | "sending" | "paused" | "done" | "cancelled"; scheduled_at: string | null; note: string | null;
   created_at: string; created_by_name: string | null; started_at: string | null; finished_at: string | null;
   total: number; pending: number; sent: number; failed: number; errors?: { error: string; n: number }[];
 }
@@ -27,6 +27,7 @@ type Var = { mode: "text"; text: string } | { mode: "col"; col: number };
 
 const STATUS: Record<Send["status"], { label: string; tone: "neutral" | "good" | "warn" | "info" | "danger" | "brand" }> = {
   ready: { label: "Ready, not sent", tone: "info" },
+  scheduled: { label: "Scheduled", tone: "info" },
   sending: { label: "Sending", tone: "brand" },
   paused: { label: "Paused", tone: "warn" },
   done: { label: "Finished", tone: "good" },
@@ -65,7 +66,25 @@ function SendRow({ s, onChange }: { s: Send; onChange: () => void }) {
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
   const [detail, setDetail] = useState<Send | null>(null);
-  const act = async (what: "start" | "pause" | "cancel") => {
+  // Tomorrow 6:00 am, India time, is the usual choice.
+  const [when, setWhen] = useState(() => {
+    const d = new Date(`${istToday()}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    return `${d.toISOString().slice(0, 10)}T06:00`;
+  });
+  const schedule = async () => {
+    setBusy("schedule");
+    try {
+      await apiClient.post(`/api/wa-bulk/${s.id}/schedule`, { at: `${when}:00+05:30` });
+      toast.success("Scheduled", "It will go out by itself at that time. You do not need to be here.");
+      onChange();
+    } catch (e) {
+      toast.error("Could not schedule", e instanceof Error ? e.message : "");
+    } finally {
+      setBusy("");
+    }
+  };
+  const act = async (what: "start" | "pause" | "cancel" | "unschedule") => {
     setBusy(what);
     try {
       await apiClient.post(`/api/wa-bulk/${s.id}/${what}`, {});
@@ -115,7 +134,8 @@ function SendRow({ s, onChange }: { s: Send; onChange: () => void }) {
           )}
           {s.status === "sending" && <Button size="sm" variant="secondary" loading={busy === "pause"} onClick={() => act("pause")}>Pause</Button>}
           {s.status === "paused" && <Button size="sm" loading={busy === "start"} onClick={() => act("start")}>Resume</Button>}
-          {["ready", "sending", "paused"].includes(s.status) && (
+          {s.status === "scheduled" && <Button size="sm" variant="secondary" loading={busy === "unschedule"} onClick={() => act("unschedule")}>Change time</Button>}
+          {["ready", "scheduled", "sending", "paused"].includes(s.status) && (
             <Button size="sm" variant="ghost" loading={busy === "cancel"} onClick={() => act("cancel")}>Stop for good</Button>
           )}
         </div>
@@ -131,12 +151,25 @@ function SendRow({ s, onChange }: { s: Send; onChange: () => void }) {
             </div>
             <p className="mt-1 text-xs text-ink-muted">Uses the first person&apos;s details from the list. Up to 5 numbers.</p>
           </div>
-          <div className="rounded-lg border border-line-soft p-3">
-            <p className="text-sm font-medium text-ink">2. Send to everyone</p>
+          <div className="rounded-lg border border-line-soft p-3 md:col-span-2">
+            <p className="text-sm font-medium text-ink">2. Send it by itself at a time you choose</p>
+            <p className="mt-1 text-xs text-ink-muted">India time. The list, template and picture are kept now; it goes out at that time without anyone pressing anything.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="max-w-60" />
+              <Button loading={busy === "schedule"} disabled={!when} onClick={schedule}>Schedule for {number(s.total)} people</Button>
+            </div>
+          </div>
+          <div className="rounded-lg border border-line-soft p-3 md:col-span-2">
+            <p className="text-sm font-medium text-ink">Or send to everyone now</p>
             <p className="mt-1 text-xs text-ink-muted">{number(s.total)} people. It keeps going if you close this page.</p>
             <Button className="mt-2" onClick={() => setConfirm(true)}>Send to {number(s.total)} people</Button>
           </div>
         </div>
+      ) : s.status === "scheduled" ? (
+        <Alert tone="info" className="mt-3">
+          Goes out by itself on <b>{s.scheduled_at ? dateTime(s.scheduled_at) : ""}</b> to {number(s.total)} people. Nobody needs to be here. If the server is down for more than
+          2 hours past that time, it is held instead of sent late.
+        </Alert>
       ) : (
         <div className="mt-3"><Progress s={s} /></div>
       )}
@@ -204,7 +237,7 @@ export default function BulkSendPage() {
   useEffect(() => { load(); loadTemplates(); }, [load, loadTemplates]);
   // While anything is going out, keep the numbers moving.
   useEffect(() => {
-    if (!sends?.some((s) => s.status === "sending")) return;
+    if (!sends?.some((s) => s.status === "sending" || s.status === "scheduled")) return;
     const t = setInterval(load, 4000);
     return () => clearInterval(t);
   }, [sends, load]);

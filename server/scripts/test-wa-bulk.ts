@@ -11,6 +11,7 @@ import { runMigrations } from '../src/db/migrate';
 import { generateToken } from '../src/middleware/auth';
 import waBulkRoutes from '../src/routes/waBulk';
 import { listCampaigns } from '../src/services/waCampaigns';
+import { runDueSchedules } from '../src/services/waBulkSend';
 
 const dbName = (process.env.DATABASE_URL ?? '').split('/').pop()?.split('?')[0] ?? '';
 if (!/_test$/.test(dbName)) {
@@ -148,6 +149,30 @@ async function main() {
   check('the failed numbers download', typeof r.body === 'string' && r.body.startsWith('Phone,Name,Reason'), r.body);
   r = await call('POST', `/api/wa-bulk/${bad}/cancel`, {}, admin);
   check('it can be stopped for good', r.status === 200 && r.body.status === 'cancelled', r.body);
+
+  failAll = false;
+  console.log('\n--- scheduling ---');
+  const sch = (await call('POST', '/api/wa-bulk', { name: 'Morning', template: 'invite', language: 'en', recipients: Array.from({ length: 5 }, (_, i) => ({ phone: `96000000${String(i).padStart(2, '0')}`, params: ['x', '5th'] })), file: pic }, admin)).body.id;
+  r = await call('POST', `/api/wa-bulk/${sch}/schedule`, { at: new Date(Date.now() - 60000).toISOString() }, admin);
+  check('a time in the past is refused', r.status === 400, r.body);
+  r = await call('POST', `/api/wa-bulk/${sch}/schedule`, { at: new Date(Date.now() + 3600_000).toISOString() }, admin);
+  check('a future time is accepted and nothing is sent', r.status === 200 && r.body.status === 'scheduled' && !!r.body.scheduled_at && r.body.sent === 0, r.body);
+  await runDueSchedules();
+  r = await call('GET', `/api/wa-bulk/${sch}`, undefined, admin);
+  check('it waits until its time', r.body.status === 'scheduled', r.body);
+  r = await call('POST', `/api/wa-bulk/${sch}/unschedule`, {}, admin);
+  check('it can be taken back to ready', r.body.status === 'ready' && r.body.scheduled_at === null, r.body);
+  await call('POST', `/api/wa-bulk/${sch}/schedule`, { at: new Date(Date.now() + 3600_000).toISOString() }, admin);
+  await pool.query(`UPDATE wa_bulk_sends SET scheduled_at = NOW() - INTERVAL '1 minute' WHERE id = $1`, [sch]);
+  await runDueSchedules();
+  for (let i = 0; i < 50; i++) { r = await call('GET', `/api/wa-bulk/${sch}`, undefined, admin); if (r.body.status === 'done') break; await wait(100); }
+  check('when its time comes it sends by itself', r.body.status === 'done' && r.body.sent === 5, r.body);
+  const late = (await call('POST', '/api/wa-bulk', { name: 'Missed', template: 'invite', language: 'en', recipients: [{ phone: '9500000001', params: ['x', '5th'] }], file: pic }, admin)).body.id;
+  await call('POST', `/api/wa-bulk/${late}/schedule`, { at: new Date(Date.now() + 3600_000).toISOString() }, admin);
+  await pool.query(`UPDATE wa_bulk_sends SET scheduled_at = NOW() - INTERVAL '3 hours' WHERE id = $1`, [late]);
+  await runDueSchedules();
+  r = await call('GET', `/api/wa-bulk/${late}`, undefined, admin);
+  check('one that is hours late is held, not sent', r.body.status === 'ready' && r.body.sent === 0 && /not running/.test(r.body.note ?? ''), r.body);
 
   server.close();
   await pool.end();

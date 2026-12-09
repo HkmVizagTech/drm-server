@@ -49,7 +49,9 @@ export interface BulkSummary {
   template_body: string | null;
   header_kind: string | null;
   has_media: boolean;
-  status: 'ready' | 'sending' | 'paused' | 'done' | 'cancelled';
+  status: 'ready' | 'scheduled' | 'sending' | 'paused' | 'done' | 'cancelled';
+  /** When a scheduled send goes out by itself. */
+  scheduled_at: string | null;
   note: string | null;
   created_at: string;
   created_by_name: string | null;
@@ -68,7 +70,7 @@ export function fillBody(body: string | null, params: string[]): string {
 
 const SUMMARY = `
   SELECT s.id, s.campaign_id, s.name, s.template_name, s.language, s.template_body, s.header_kind,
-         (s.media_key IS NOT NULL) AS has_media, s.status, s.note, s.created_at, u.name AS created_by_name,
+         (s.media_key IS NOT NULL) AS has_media, s.status, s.scheduled_at, s.note, s.created_at, u.name AS created_by_name,
          s.started_at, s.finished_at,
          COUNT(r.id)::int AS total,
          COUNT(r.id) FILTER (WHERE r.status = 'pending')::int AS pending,
@@ -257,13 +259,65 @@ export async function startBulkSend(id: string): Promise<boolean> {
   return true;
 }
 
+/** Set a ready send to go out by itself at `at`. It must be in the future, and within 30 days. */
+export async function scheduleBulkSend(id: string, at: Date): Promise<boolean> {
+  if (Number.isNaN(at.getTime())) throw new BulkError('That date and time is not valid.');
+  if (at.getTime() < Date.now() + 30_000) throw new BulkError('Pick a time in the future.');
+  if (at.getTime() > Date.now() + 30 * 86_400_000) throw new BulkError('Schedule within the next 30 days.');
+  return !!(await pool.query(
+    `UPDATE wa_bulk_sends SET status = 'scheduled', scheduled_at = $2, note = NULL
+      WHERE id = $1 AND status IN ('ready', 'scheduled') RETURNING id`,
+    [id, at]
+  )).rowCount;
+}
+
+/** Take a scheduled send back to ready (to change the time, or send it by hand). */
+export async function unscheduleBulkSend(id: string): Promise<boolean> {
+  return !!(await pool.query(
+    `UPDATE wa_bulk_sends SET status = 'ready', scheduled_at = NULL WHERE id = $1 AND status = 'scheduled' RETURNING id`,
+    [id]
+  )).rowCount;
+}
+
+/** A scheduled send that is later than this when the server finds it (the server was down) is held, not sent: a
+ *  6 a.m. message arriving at 3 p.m. is not what was asked for. */
+const LATE_MS = 2 * 3_600_000;
+
+/** Start every scheduled send that is due. Safe to run from several servers: the UPDATE hands each send to one. */
+export async function runDueSchedules(): Promise<void> {
+  const held = await pool.query(
+    `UPDATE wa_bulk_sends SET status = 'ready', note = 'It was scheduled for ' || to_char(scheduled_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon HH12:MI AM') || ' but the server was not running then, so it was not sent. Send it now, or schedule a new time.', scheduled_at = NULL
+      WHERE status = 'scheduled' AND scheduled_at < NOW() - ($1 || ' milliseconds')::interval RETURNING id`,
+    [String(LATE_MS)]
+  );
+  if (held.rowCount) console.warn(`[wa-bulk] held ${held.rowCount} late scheduled send(s)`);
+  const due = await pool.query(
+    `UPDATE wa_bulk_sends SET status = 'sending', note = NULL, started_at = COALESCE(started_at, NOW())
+      WHERE status = 'scheduled' AND scheduled_at <= NOW() RETURNING id`
+  );
+  for (const x of due.rows) {
+    console.log(`[wa-bulk] scheduled send ${x.id} starting`);
+    void runBulkSend(x.id);
+  }
+}
+
+let scheduleTimer: NodeJS.Timeout | null = null;
+/** Check for due scheduled sends every 15 seconds. */
+export function scheduleBulkSends(): void {
+  if (scheduleTimer) return;
+  const tick = () => runDueSchedules().catch((e) => console.error('[wa-bulk] schedule check failed:', (e as Error).message));
+  scheduleTimer = setInterval(tick, 15_000);
+  scheduleTimer.unref?.();
+  tick();
+}
+
 export async function pauseBulkSend(id: string): Promise<boolean> {
   return !!(await pool.query(`UPDATE wa_bulk_sends SET status = 'paused' WHERE id = $1 AND status = 'sending'`, [id])).rowCount;
 }
 
 export async function cancelBulkSend(id: string): Promise<boolean> {
   return !!(await pool.query(
-    `UPDATE wa_bulk_sends SET status = 'cancelled', finished_at = NOW() WHERE id = $1 AND status IN ('ready', 'sending', 'paused')`,
+    `UPDATE wa_bulk_sends SET status = 'cancelled', finished_at = NOW() WHERE id = $1 AND status IN ('ready', 'scheduled', 'sending', 'paused')`,
     [id]
   )).rowCount;
 }

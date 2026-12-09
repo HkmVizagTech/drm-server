@@ -65,7 +65,7 @@ import waThanksRoutes from './routes/waThanks';
 import waChatRoutes, { webhookRouter as waChatWebhook } from './routes/waChat';
 import donorCareRoutes from './routes/donorCare';
 import waBulkRoutes from './routes/waBulk';
-import { resumeBulkSends } from './services/waBulkSend';
+import { resumeBulkSends, scheduleBulkSends } from './services/waBulkSend';
 import { applyDonationsPageRule } from './services/donationsPageRule';
 import phoneAppRoutes from './routes/phoneApp';
 import unmatchedCallsRoutes from './routes/unmatchedCalls';
@@ -449,6 +449,8 @@ async function start(): Promise<void> {
     .catch((e) => console.error('[donations-page rule] failed:', (e as Error).message));
   // A bulk WhatsApp send that was going when the server stopped carries on where it left off.
   resumeBulkSends().catch((e) => console.error('[wa-bulk] resume failed:', (e as Error).message));
+  // Scheduled bulk sends start by themselves at their time.
+  scheduleBulkSends();
 
   // Bind explicitly to 0.0.0.0 - Railway's proxy connects to the container over
   // its own network interface, not loopback, so binding to the default host can

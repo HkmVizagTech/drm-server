@@ -3699,13 +3699,15 @@ CREATE TABLE IF NOT EXISTS wa_bulk_sends (
   media_key TEXT,
   media_mime VARCHAR(100),
   media_filename VARCHAR(200),
-  status VARCHAR(12) NOT NULL DEFAULT 'ready',   -- ready, sending, paused, done, cancelled
+  status VARCHAR(12) NOT NULL DEFAULT 'ready',   -- ready, scheduled, sending, paused, done, cancelled
   note TEXT,                                     -- why it stopped by itself, shown on the screen
   created_by UUID REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   started_at TIMESTAMPTZ,
   finished_at TIMESTAMPTZ
 );
+ALTER TABLE wa_bulk_sends ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_wa_bulk_due ON wa_bulk_sends (scheduled_at) WHERE status = 'scheduled';
 CREATE TABLE IF NOT EXISTS wa_bulk_recipients (
   id BIGSERIAL PRIMARY KEY,
   send_id UUID NOT NULL REFERENCES wa_bulk_sends(id) ON DELETE CASCADE,
