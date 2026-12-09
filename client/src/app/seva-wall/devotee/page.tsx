@@ -87,7 +87,8 @@ function Thumb({ row }: { row: Mine }) {
 function WhatsAppLink({ row }: { row: Mine }) {
   const to = digitsOf(row.phone);
   if (!row.has_image || to.length < 10) return <span className="text-ink-faint">-</span>;
-  const text = thanksMessage({ donor_name: row.donor_name, kind: row.kind, image_url: row.image_url, share_url: row.share_url });
+  // A devotee sends only the thanks and the picture: no invitation to contribute, no link for it.
+  const text = thanksMessage({ donor_name: row.donor_name, kind: row.kind, image_url: row.image_url, share_url: row.share_url }, false, null);
   return (
     <a
       href={`https://wa.me/${to}?text=${encodeURIComponent(text)}`}

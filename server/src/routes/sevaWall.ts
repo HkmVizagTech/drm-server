@@ -50,6 +50,7 @@ import bcrypt from 'bcryptjs';
 import { Router, Request, Response, NextFunction } from 'express';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import pool from '../db/pool';
+import { mintSendToken, withCampaign } from '../services/linkCredits';
 import { authenticate } from '../middleware/auth';
 import { isConfigured, putObject, getObject, deleteObject, publicUrl } from '../services/storage';
 import { sendBrickToDevotee } from '../services/whatsappBrick';
@@ -1573,6 +1574,37 @@ router.post('/:ref/send-whatsapp', allow(...REVIEW), async (req, res) => {
 // is sent the picture on WhatsApp with the donor's name and number, so they can share it with the donor
 // themselves. The brick is approved even if the WhatsApp cannot be sent - the answer says which, and
 // the devotee sees the approved brick in their table either way.
+// The "contribute again" link for a brick's thank-you message, so the money it brings is credited right.
+//   A caller: the campaign page with a code of their own (utm_campaign), so a gift made through it counts for them
+//             (the same per-send code as Send link on a lead; the credit is made when the donation arrives).
+//   An admin: the plain campaign page, no code.
+// The mandir seva has no page of its own yet, so it gets no link.
+const CONTRIBUTE_PAGE: Record<string, string> = {
+  brick: 'https://www.harekrishnavizag.org/brick-seva-campaign',
+  square: 'https://www.harekrishnavizag.org/sqft-seva-campaign',
+};
+router.post('/:ref/contribution-link', allow(...REVIEW), async (req, res) => {
+  try {
+    const ref = String(req.params.ref);
+    if (!UUID_RE.test(ref)) return res.status(404).json({ error: 'Record not found.' });
+    const w = (await pool.query(`SELECT w.kind FROM ${wallSql(false)} WHERE w.ref = $1`, [ref])).rows[0];
+    if (!w) return res.status(404).json({ error: 'Record not found.' });
+    const page = CONTRIBUTE_PAGE[String(w.kind)];
+    if (!page) return res.json({ url: null });
+    if (req.user?.role !== 'caller' || !req.user.userId) return res.json({ url: page, tracked: false });
+    const token = mintSendToken();
+    const u = new URL(page);
+    u.searchParams.set('utm_source', 'call');
+    u.searchParams.set('utm_medium', 'whatsapp');
+    const url = withCampaign(u.toString(), token);
+    await pool.query(`INSERT INTO link_sends (token, user_id, url) VALUES ($1, $2, $3)`, [token, req.user.userId, url.slice(0, 2000)]);
+    res.json({ url, tracked: true });
+  } catch (err) {
+    console.error('seva-wall contribution-link error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not make the link.' });
+  }
+});
+
 router.post('/:ref/approve', allow(...REVIEW), async (req, res) => {
   try {
     const item = await itemFor(String(req.params.ref));

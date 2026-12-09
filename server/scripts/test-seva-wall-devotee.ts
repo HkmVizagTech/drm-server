@@ -121,6 +121,19 @@ async function main() {
   check('no choice = medium', lo.status === 201 && (await pr(lo.body.ref)) === 'medium', lo.body);
   check('a made-up priority falls back to medium', badP.status === 201 && (await pr(badP.body.ref)) === 'medium', badP.body);
 
+  // the contribution link in the thank-you: a caller's own tracked link, the plain page for an admin
+  const cl1 = await call('POST', `/api/seva-wall/${a.body.ref}/contribution-link`, tok(CALLER, 'caller'));
+  const u1 = cl1.body.url ? new URL(cl1.body.url) : null;
+  check("a caller's link carries a code of their own", cl1.status === 200 && !!u1 && u1.pathname === '/brick-seva-campaign' && /^drm-s-/.test(u1.searchParams.get('utm_campaign') ?? '') && u1.searchParams.get('utm_source') === 'call', cl1.body);
+  const sent = u1 ? (await pool.query(`SELECT user_id FROM link_sends WHERE token = $1`, [u1.searchParams.get('utm_campaign')])).rows[0] : null;
+  check('the send is recorded for that caller (so the gift is credited to them)', sent?.user_id === CALLER, sent);
+  const cl2 = await call('POST', `/api/seva-wall/${a.body.ref}/contribution-link`, tok(CALLER, 'caller'));
+  check('each send gets its own code', cl2.body.url && cl2.body.url !== cl1.body.url, [cl1.body.url, cl2.body.url]);
+  const cl3 = await call('POST', `/api/seva-wall/${a.body.ref}/contribution-link`, admin);
+  check('an admin gets the plain page, no code', cl3.status === 200 && cl3.body.url === 'https://www.harekrishnavizag.org/brick-seva-campaign' && cl3.body.tracked === false, cl3.body);
+  check('a devotee cannot ask for it', (await call('POST', `/api/seva-wall/${a.body.ref}/contribution-link`, tok(radhaUser, 'devotee'))).status === 403);
+  check('an unknown brick is 404', (await call('POST', '/api/seva-wall/11111111-2222-3333-4444-555555555555/contribution-link', admin)).status === 404);
+
   // the other devotee cannot see them
   check("one devotee never sees another's bricks", (await call('GET', '/api/seva-wall/mine', tok(radhaUser, 'devotee'))).body.rows.every((x: any) => !/Sheet/.test(x.honoree_name)));
 

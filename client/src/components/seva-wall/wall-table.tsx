@@ -197,7 +197,7 @@ export const WHATSAPP_PATH =
  * nirmana seva) filled in from what this donor gave. The link is the donor's brick
  * picture's own link, so WhatsApp shows the picture, right after the thank-you.
  */
-export function thanksMessage(r: Pick<Row, "donor_name" | "kind" | "image_url" | "share_url">, attached = false): string {
+export function thanksMessage(r: Pick<Row, "donor_name" | "kind" | "image_url" | "share_url">, attached = false, contribute?: string | null): string {
   const lines = [
     "Hare Krishna,",
     "",
@@ -211,10 +211,17 @@ export function thanksMessage(r: Pick<Row, "donor_name" | "kind" | "image_url" |
   // When DRM sends the picture itself it is right above this text, so there is no link to give.
   if (attached) lines.push("", "Here is a picture of your brick with your name printed.");
   else if (link) lines.push("", "Here is a picture of your brick with your name printed:", link);
+  // `contribute`: undefined = the plain campaign page; a link = the sender's own tracked link; null = no invitation at
+  // all (a devotee's message is only the thanks and the picture).
+  const contributeLink = contribute === undefined ? KIND_LINK[r.kind] : contribute;
+  if (contribute !== null) {
+    lines.push(
+      "",
+      "Should it be convenient, we humbly invite you to offer a further contribution towards the Temple Construction Seva. Every offering, however small, becomes part of a sacred place of worship for generations to come."
+    );
+    if (contributeLink) lines.push("", `🙏 Contribute here: ${contributeLink}`);
+  }
   lines.push(
-    "",
-    "Should it be convenient, we humbly invite you to offer a further contribution towards the Temple Construction Seva. Every offering, however small, becomes part of a sacred place of worship for generations to come.",
-    ...(KIND_LINK[r.kind] ? ["", `🙏 Contribute here: ${KIND_LINK[r.kind]}`] : []),
     "",
     "Thank you once again for your kind support.",
     "",
@@ -237,8 +244,8 @@ export function digitsOf(phone: string | null | undefined): string {
  * (the phone app, or WhatsApp Web / Desktop if they are signed in there) with the message typed; a message
  * opened this way cannot carry a picture itself, so it carries the picture's link.
  */
-function WhereToSendDialog({ row, to, checking, onClose, onDrm }: { row: Row; to: string; checking: boolean; onClose: () => void; onDrm: () => void }) {
-  const text = thanksMessage(row);
+function WhereToSendDialog({ row, to, checking, contribute, onClose, onDrm }: { row: Row; to: string; checking: boolean; contribute?: string | null; onClose: () => void; onDrm: () => void }) {
+  const text = thanksMessage(row, false, contribute);
   const donor = row.donor_name ?? "the donor";
   return (
     <Modal title={`Send the brick to ${donor}`} onClose={onClose}>
@@ -280,8 +287,8 @@ function WhereToSendDialog({ row, to, checking, onClose, onDrm }: { row: Row; to
  * The donor has not written to the temple in the last 24 hours, so WhatsApp will not let the temple's
  * number send them a normal message. Said before anything is tried, with the caller's own WhatsApp ready.
  */
-function CannotSendDialog({ row, to, onClose, onOpenChat }: { row: Row; to: string; onClose: () => void; onOpenChat: () => void }) {
-  const text = thanksMessage(row);
+function CannotSendDialog({ row, to, contribute, onClose, onOpenChat }: { row: Row; to: string; contribute?: string | null; onClose: () => void; onOpenChat: () => void }) {
+  const text = thanksMessage(row, false, contribute);
   return (
     <Modal
       title="This message cannot go from the temple's number"
@@ -332,12 +339,16 @@ function ContactIcons({ row }: { row: Row }) {
   const [checking, setChecking] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  // The contribution link for this send: a caller's own tracked link, or the plain page for an admin. Asked for
+  // when the WhatsApp icon is pressed; if it cannot be had, the plain page stays (undefined).
+  const [contribute, setContribute] = useState<string | null | undefined>(undefined);
+  const [making, setMaking] = useState(false);
   const to = digitsOf(row.phone);
   // `template` is given when the donor has not written in 24 hours: the chat then opens on the approved
   // brick-picture template, with the donor's name and the seva filled in and the brick's picture attached.
   const openChat = (template?: { name: string; params: string[] }) => {
     try {
-      sessionStorage.setItem(WA_PREFILL_KEY, JSON.stringify({ ref: row.ref, phone: to.slice(-10), message: thanksMessage(row, true), ...(template ? { template } : {}) }));
+      sessionStorage.setItem(WA_PREFILL_KEY, JSON.stringify({ ref: row.ref, phone: to.slice(-10), message: thanksMessage(row, true, contribute), ...(template ? { template } : {}) }));
     } catch {
       /* the chat still opens; the caller attaches the picture by hand */
     }
@@ -388,7 +399,19 @@ function ContactIcons({ row }: { row: Row }) {
         // First: has the donor written to the temple in the last 24 hours? Then the temple's number can send,
         // and DRM's chat opens with the brick picture and thank-you in the box. If not, WhatsApp would refuse
         // it, so the caller is told so and offered their own WhatsApp instead.
-        onClick={() => setChoosing(true)}
+        disabled={making}
+        onClick={async () => {
+          setMaking(true);
+          try {
+            const r = await apiClient.post<{ url: string | null }>(`/api/seva-wall/${row.ref}/contribution-link`, {});
+            setContribute(r.url);
+          } catch {
+            setContribute(undefined);
+          } finally {
+            setMaking(false);
+            setChoosing(true);
+          }
+        }}
         title={`WhatsApp ${name} the brick picture and message`}
         aria-label={`WhatsApp ${name} the brick picture and message`}
         className={`${base} text-[#25D366] hover:bg-[#25D366]/10 disabled:opacity-50`}
@@ -407,8 +430,8 @@ function ContactIcons({ row }: { row: Row }) {
       >
         <Icon name="mic" size={16} />
       </Link>
-      {choosing && <WhereToSendDialog row={row} to={to} checking={checking} onClose={() => setChoosing(false)} onDrm={() => void openWhatsApp()} />}
-      {blocked && <CannotSendDialog row={row} to={to} onClose={() => setBlocked(false)} onOpenChat={() => openChat()} />}
+      {choosing && <WhereToSendDialog row={row} to={to} checking={checking} contribute={contribute} onClose={() => setChoosing(false)} onDrm={() => void openWhatsApp()} />}
+      {blocked && <CannotSendDialog row={row} to={to} contribute={contribute} onClose={() => setBlocked(false)} onOpenChat={() => openChat()} />}
     </div>
   );
 }
