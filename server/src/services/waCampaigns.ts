@@ -78,7 +78,7 @@ const FAIL_REASON = (m: string) => `CASE
  */
 const BASE = (scope: string) => `
   cm AS (
-    SELECT s.id, s.conversation_id, s.created_at, s.status, s.campaign_id, s.run, ${FAIL_REASON('s')} AS fail_reason
+    SELECT s.id, s.conversation_id, s.created_at, s.status, s.campaign_id, s.run, s.channel, ${FAIL_REASON('s')} AS fail_reason
       FROM (${scope}) s
   ),
   lo AS (SELECT MIN(created_at) AS t FROM cm),
@@ -114,6 +114,7 @@ const BASE = (scope: string) => `
   )`;
 
 const COUNTS = `
+  CASE WHEN COUNT(DISTINCT cm.channel) > 1 THEN 'both' ELSE MIN(cm.channel) END AS platform,
   COUNT(*)::int AS sent,
   COUNT(*) FILTER (WHERE cm.status IN ('delivered', 'read'))::int AS delivered,
   COUNT(*) FILTER (WHERE cm.status = 'read')::int AS read,
@@ -133,6 +134,8 @@ export interface CampaignSummary {
   id: string;
   name: string | null;
   template: string | null;
+  /** Which WhatsApp number sent it: the Flaxxa number, the Gupshup number, or both. */
+  platform: 'flaxxa' | 'gupshup' | 'both';
   first_sent_at: string;
   last_sent_at: string;
   parts: number;

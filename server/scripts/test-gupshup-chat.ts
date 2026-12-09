@@ -163,6 +163,13 @@ async function main() {
   const pm = await msgs('9866666666');
   check('a tick that came first is completed by the report', pm.length === 1 && /Gau seva/.test(pm[0].body) && pm[0].campaign_name === 'Pending-payment reminder (HKM site)', pm);
 
+  const gl = (await call('GET', '/api/wa-chat/conversations?filter=campaign&channel=gupshup')).body.conversations;
+  const flxL = (await call('GET', '/api/wa-chat/conversations?filter=campaign&channel=flaxxa')).body.conversations;
+  check('the chat list can be limited to the Gupshup number', gl.some((c: any) => c.phone === '9855555555') && !flxL.some((c: any) => c.phone === '9855555555'), [gl.length, fl.length]);
+  const camps = (await call('GET', '/api/wa-chat/campaigns')).body.campaigns;
+  const rc = camps.find((c: any) => c.name === 'Donation receipt (HKM site)');
+  check('a site campaign is listed as sent from the Gupshup number, with its own id', rc?.platform === 'gupshup' && rc.id === 'site-receipt', rc);
+
   // ---- DRM's own thank-you, recorded after its event already arrived
   await hook(ev.tick('thanks-1', '919844444444', 'delivered'));
   const rec = await recordGupshupOutbound({ phone: '9844444444', providerMsgId: 'thanks-1', body: 'Thank-you message sent for Annadana (template).', templateName: 'WhatsApp thanks', campaignId: 'wa-thanks', campaignName: 'WhatsApp thanks (Gupshup)', status: 'sent' });

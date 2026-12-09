@@ -38,7 +38,7 @@ import {
   windowOpen,
   MAX_MEDIA_BYTES,
 } from '../services/whatsappChat';
-import { ingestGupshup, recordGupshupOutbound, SITE_CAMPAIGN_ID, SITE_CAMPAIGN_NAME } from '../services/gupshupChat';
+import { ingestGupshup, recordGupshupOutbound, SITE_CAMPAIGN_NAME, siteCampaignId } from '../services/gupshupChat';
 
 const router = Router();
 router.use(authenticate, authorize('admin', 'caller'));
@@ -168,6 +168,11 @@ router.get('/conversations', async (req, res) => {
   // thousands does not bury the chats that need an answer. A search finds it, and so does the Campaign filter.
   if (filter === 'campaign') where.push('c.campaign_only');
   else if (!q) where.push('NOT c.campaign_only');
+  const channel = String(req.query.channel ?? '');
+  if (channel === 'flaxxa' || channel === 'gupshup') {
+    vals.push(channel);
+    where.push(`EXISTS (SELECT 1 FROM wa_messages cm WHERE cm.conversation_id = c.id AND cm.channel = $${vals.length})`);
+  }
   if (filter === 'unread') where.push('c.unread_count > 0');
   else if (filter === 'mine') { vals.push(req.user!.userId); where.push(`c.assigned_to = $${vals.length}`); }
   else if (filter === 'unassigned') where.push('c.assigned_to IS NULL');
@@ -677,7 +682,7 @@ webhookRouter.post('/gupshup-sent', async (req, res) => {
       providerMsgId: messageId,
       body: String(b.text ?? '').trim().slice(0, 4000) || null,
       templateName: String(b.label ?? '').trim().slice(0, 120) || null,
-      campaignId: SITE_CAMPAIGN_ID,
+      campaignId: siteCampaignId(kind),
       campaignName: kind === 'receipt' ? 'Donation receipt (HKM site)' : kind === 'pending' ? 'Pending-payment reminder (HKM site)' : SITE_CAMPAIGN_NAME,
       status: 'sent',
       at: Number.isNaN(sentAt.getTime()) ? new Date() : sentAt,

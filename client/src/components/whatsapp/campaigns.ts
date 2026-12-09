@@ -7,6 +7,8 @@ export interface CampaignSummary {
   id: string;
   name: string | null;
   template: string | null;
+  /** Which WhatsApp number sent it. */
+  platform?: "flaxxa" | "gupshup" | "both";
   first_sent_at: string;
   last_sent_at: string;
   parts: number;

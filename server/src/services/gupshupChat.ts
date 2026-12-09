@@ -26,6 +26,8 @@ import { publish } from './waEvents';
 import { applyStatus, ensureConversation, isValidKey, persistInboundMedia, phoneKey, START_WORDS, STOP_WORDS } from './whatsappChat';
 
 export const SITE_CAMPAIGN_ID = 'site-gupshup';
+/** One campaign id per kind of site message, so each opens as its own campaign. */
+export const siteCampaignId = (kind: string) => (kind === 'receipt' ? 'site-receipt' : kind === 'pending' ? 'site-pending' : SITE_CAMPAIGN_ID);
 export const SITE_CAMPAIGN_NAME = 'HKM site (receipts, reminders)';
 const SITE_BODY = 'A message from the HKM site (receipt or reminder). Its wording is not available here.';
 
@@ -98,7 +100,7 @@ export async function recordGupshupOutbound(m: {
         await client.query(
           `UPDATE wa_messages SET body = COALESCE($2, body), template_name = COALESCE($3, template_name),
                                   sent_by = COALESCE($4, sent_by), campaign_id = $5, campaign_name = $6
-            WHERE id = $1 AND (campaign_id = $7 OR campaign_id IS NULL)`,
+            WHERE id = $1 AND (campaign_id LIKE 'site-%' OR campaign_id = $7 OR campaign_id IS NULL)`,
           [have.id, m.body ?? null, m.templateName ?? null, m.sentBy ?? null, m.campaignId ?? null, m.campaignName ?? null, SITE_CAMPAIGN_ID]
         );
       }

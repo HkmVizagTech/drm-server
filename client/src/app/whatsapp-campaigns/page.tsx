@@ -58,7 +58,10 @@ export default function WhatsAppCampaignsPage() {
       .then((r) => setList(r.campaigns))
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load"));
   }, []);
+  const [platform, setPlatform] = useState<"all" | "flaxxa" | "gupshup">("all");
   const answers = (list ?? []).some(hasAnswers);
+  const shown = (list ?? []).filter((c) => platform === "all" || c.platform === platform || c.platform === "both");
+  const PLATFORM_LABEL = { flaxxa: "Flaxxa number", gupshup: "Gupshup number", both: "Both numbers" } as const;
 
   return (
     <div className="space-y-4">
@@ -75,10 +78,16 @@ export default function WhatsAppCampaignsPage() {
       {list && list.length > 0 && (
         <>
           <Cleanup />
+          <div role="tablist" aria-label="Sent from" className="flex w-fit gap-1 rounded-[10px] bg-neutral-200/70 p-1 text-[0.8125rem]">
+            {([["all", "All"], ["flaxxa", "Flaxxa number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
+              <button key={k} role="tab" aria-selected={platform === k} onClick={() => setPlatform(k)} className={`min-h-9 whitespace-nowrap rounded-[8px] px-3.5 py-1.5 font-medium transition-all ${platform === k ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"}`}>{label}</button>
+            ))}
+          </div>
           <Card>
             <TableShell>
               <Thead>
                 <Th>Campaign</Th>
+                <Th>Sent from</Th>
                 <Th align="right">Recipients</Th>
                 <Th align="right">Delivered</Th>
                 <Th align="right">Read</Th>
@@ -87,13 +96,16 @@ export default function WhatsAppCampaignsPage() {
                 {answers && <Th align="right">Said yes</Th>}
               </Thead>
               <Tbody>
-                {list.map((c) => (
+                {shown.map((c) => (
                   <tr key={c.id} className="cursor-pointer" onClick={() => router.push(`/whatsapp-campaigns/${c.id}`)}>
                     <Td>
                       <Link href={`/whatsapp-campaigns/${c.id}`} className="font-medium text-ink hover:underline" onClick={(e) => e.stopPropagation()}>
                         {c.name ?? "Campaign"}
                       </Link>
                       <div className="text-xs text-ink-muted">{dateTime(c.first_sent_at)}{c.parts > 1 ? ` · ${c.parts} parts` : ""}</div>
+                    </Td>
+                    <Td>
+                      <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${c.platform === "gupshup" ? "bg-violet-100 text-violet-800" : c.platform === "both" ? "bg-neutral-200 text-ink" : "bg-emerald-100 text-emerald-800"}`}>{PLATFORM_LABEL[c.platform ?? "flaxxa"]}</span>
                     </Td>
                     <Td align="right">
                       <span className="tabular-nums">{number(c.sent)}</span>

@@ -495,6 +495,9 @@ function ChatInner() {
   const [q, setQ] = useSessionState("whatsapp:q", "");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
+  // Which number's messages to list: in the inbox (chats that used that number) and inside a chat.
+  const [numFilter, setNumFilter] = useSessionState<"all" | "flaxxa" | "gupshup">("whatsapp:number", "all");
+  const [threadView, setThreadView] = useState<"all" | "flaxxa" | "gupshup">("all");
   const [more, setMore] = useState(false);
   const [loadingThread, setLoadingThread] = useState(false);
   const [draft, setDraft] = useState("");
@@ -540,14 +543,14 @@ function ChatInner() {
   /* ---- the list ---- */
   const loadList = useCallback(async () => {
     try {
-      const r = await apiClient.get<{ conversations: Conv[] }>(`/api/wa-chat/conversations?filter=${filter}&q=${encodeURIComponent(q.trim())}`);
+      const r = await apiClient.get<{ conversations: Conv[] }>(`/api/wa-chat/conversations?filter=${filter}&channel=${numFilter}&q=${encodeURIComponent(q.trim())}`);
       setConvs(r.conversations);
     } catch (e) {
       if (visible()) toast((e as Error).message, { tone: "danger" });
     } finally {
       setLoadingList(false);
     }
-  }, [filter, q]);
+  }, [filter, q, numFilter]);
   useEffect(() => {
     const t = setTimeout(() => void loadList(), q ? 250 : 0);
     return () => clearTimeout(t);
@@ -942,6 +945,11 @@ function ChatInner() {
               </button>
             ))}
           </div>}
+          {!newOpen && <div role="tablist" aria-label="Which number" className="flex gap-1 rounded-[10px] bg-neutral-200/70 p-1 text-[0.75rem]">
+            {([["all", "Both numbers"], ["flaxxa", "Flaxxa number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
+              <button key={k} role="tab" aria-selected={numFilter === k} onClick={() => setNumFilter(k)} className={`min-h-8 flex-1 whitespace-nowrap rounded-[8px] px-2 py-1 font-medium transition-all ${numFilter === k ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"}`}>{label}</button>
+            ))}
+          </div>}
         </div>
         {newOpen ? (
           <div className="flex-1 overflow-y-auto border-t border-line-soft p-3">
@@ -1050,6 +1058,13 @@ function ChatInner() {
               />
             )}
 
+            {msgs.some((m) => m.channel === "gupshup") && msgs.some((m) => m.channel !== "gupshup") && (
+              <div role="tablist" aria-label="Show messages of" className="flex gap-1 border-b border-line-soft bg-surface px-3 py-1.5 text-[0.75rem]">
+                {([["all", "All messages"], ["flaxxa", "Flaxxa number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
+                  <button key={k} role="tab" aria-selected={threadView === k} onClick={() => setThreadView(k)} className={`rounded-full px-3 py-1 font-medium transition-all ${threadView === k ? "bg-brand-600 text-white" : "bg-neutral-200/70 text-ink-muted hover:text-ink"}`}>{label}</button>
+                ))}
+              </div>
+            )}
             <div ref={scroller}
               onScroll={(e) => {
                 const el = e.currentTarget;
@@ -1064,8 +1079,8 @@ function ChatInner() {
               {more && <div className="pb-3 text-center"><Button size="xs" variant="secondary" onClick={() => void loadEarlier()}>Load earlier messages</Button></div>}
               {loadingThread && <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className={`h-12 ${i % 2 ? "ml-auto w-1/2" : "w-2/3"}`} />)}</div>}
               {!loadingThread && msgs.length === 0 && <p className="mx-auto mt-16 max-w-xs rounded-lg bg-white/80 px-4 py-3 text-center text-sm text-ink-muted shadow-sm">No messages yet. Say Hare Krishna 🙏</p>}
-              {msgs.map((m, i) => {
-                const prev = msgs[i - 1];
+              {msgs.filter((m) => threadView === "all" || (m.channel === "gupshup" ? "gupshup" : "flaxxa") === threadView).map((m, i, shownMsgs) => {
+                const prev = shownMsgs[i - 1];
                 const sep = i === 0 || istDateKey(prev.created_at) !== istDateKey(m.created_at);
                 const out = m.direction === "outbound";
                 const groupStart = sep || !prev || prev.direction !== m.direction || prev.sent_by_name !== m.sent_by_name;
@@ -1076,7 +1091,7 @@ function ChatInner() {
                     <div className={`flex ${out ? "justify-end" : "justify-start"} ${groupStart ? "mt-4" : "mt-1.5"}`}>
                       <div className={`relative max-w-[82%] rounded-[20px] px-3.5 py-2 text-[0.9688rem] leading-snug sm:max-w-[68%] ${out ? `rounded-br-md ${m.status === "failed" ? "bg-red-50 text-ink ring-1 ring-red-200" : "bg-brand-600 text-white"}` : "rounded-bl-md bg-white text-ink shadow-[0_1px_1px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.06]"}`}>
                         {out && groupStart && m.sent_by_name && <p className={`mb-0.5 text-2xs font-semibold ${m.status === "failed" ? "text-brand-700" : "text-white/75"}`}>{m.sent_by_name}</p>}
-                        {m.channel === "gupshup" && <p className={`mb-0.5 text-2xs font-semibold uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/80" : "text-ink-soft"}`}>Gupshup number</p>}
+                        <p className={`mb-0.5 text-2xs font-semibold uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/80" : "text-ink-soft"}`}>{m.channel === "gupshup" ? "Gupshup number" : "Flaxxa number"}{out ? " · sent" : " · received"}</p>
                         {m.campaign_name ? (
                           <p className={`mb-0.5 text-2xs font-medium uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`} title={m.template_name ? `Template ${m.template_name}` : undefined}>Campaign · {m.campaign_name}</p>
                         ) : m.template_name ? (
