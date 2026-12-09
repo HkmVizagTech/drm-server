@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { currency, shortDate } from "@/lib/format";
-import { Alert, Badge, Button, EmptyState, Field, Input, Modal, SegmentedControl, TableShell, Tbody, Td, Th, Thead } from "@/components/ui";
+import { Alert, Badge, Button, EmptyState, Field, Input, Modal, SegmentedControl, Select, TableShell, Tbody, Td, Th, Thead } from "@/components/ui";
 import { NamesField, fitNames } from "@/components/seva-wall/names-field";
 import { WHATSAPP_PATH, digitsOf, thanksMessage } from "@/components/seva-wall/wall-table";
 
@@ -104,7 +104,7 @@ function WhatsAppLink({ row }: { row: Mine }) {
   );
 }
 
-const EMPTY = { donor_name: "", phone: "", amount: "", receipt_number: "", donated_on: "" };
+const EMPTY = { donor_name: "", phone: "", amount: "", receipt_number: "", donated_on: "", priority: "medium" };
 const NO_NAMES = [""];
 
 export default function DevoteeAddRecordPage() {
@@ -155,6 +155,7 @@ export default function DevoteeAddRecordPage() {
         amount: f.amount,
         receipt_number: f.receipt_number.trim(),
         donated_on: f.donated_on,
+        priority: f.priority,
       });
       setAdded(names.map((n) => n.trim()).join(", "));
       setF(EMPTY);
@@ -210,6 +211,13 @@ export default function DevoteeAddRecordPage() {
         <NamesField names={names} amount={amountNum} onChange={setNames} required hint="Exactly as it should appear on the brick" showErrors={shown} />
         <Field label="Donation date" hint="Optional">
           <Input type="date" value={f.donated_on} onChange={(e) => set({ donated_on: e.target.value })} />
+        </Field>
+        <Field label="Priority" hint="High is printed first">
+          <Select value={f.priority} onChange={(v) => set({ priority: v })} ariaLabel="Priority">
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </Select>
         </Field>
         {/* Its own row under the fields: full width on a phone, a normal button at the right on a
             wider screen - never squeezed beside a field whose hint makes it taller. */}

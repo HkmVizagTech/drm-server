@@ -112,6 +112,15 @@ async function main() {
   const bogus = await call('GET', '/api/seva-wall?view=all&donated_from=not-a-date', admin);
   check('a bad date is ignored, not an error', bogus.status === 200 && (bogus.body.rows ?? []).length > 0, bogus.status);
 
+  // a devotee chooses the priority of the brick they add
+  const hi = await call('POST', '/api/seva-wall/devotee-record', tok(radhaUser, 'devotee'), rec('07', { priority: 'high' }));
+  const lo = await call('POST', '/api/seva-wall/devotee-record', tok(radhaUser, 'devotee'), rec('08'));
+  const badP = await call('POST', '/api/seva-wall/devotee-record', tok(radhaUser, 'devotee'), rec('09', { priority: 'urgent!!' }));
+  const pr = async (ref: string) => (await pool.query(`SELECT priority FROM seva_wall_items WHERE id = $1`, [ref])).rows[0]?.priority;
+  check('a devotee can add a high-priority brick', hi.status === 201 && (await pr(hi.body.ref)) === 'high', hi.body);
+  check('no choice = medium', lo.status === 201 && (await pr(lo.body.ref)) === 'medium', lo.body);
+  check('a made-up priority falls back to medium', badP.status === 201 && (await pr(badP.body.ref)) === 'medium', badP.body);
+
   // the other devotee cannot see them
   check("one devotee never sees another's bricks", (await call('GET', '/api/seva-wall/mine', tok(radhaUser, 'devotee'))).body.rows.every((x: any) => !/Sheet/.test(x.honoree_name)));
 
