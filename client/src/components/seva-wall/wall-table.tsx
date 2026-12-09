@@ -316,6 +316,8 @@ function uploadedRange(choice: string, from: string, to: string): { from: string
   if (choice === "today") return { from: today, to: today };
   if (choice === "yesterday") return { from: istDayPlus(-1), to: istDayPlus(-1) };
   if (choice === "7d") return { from: istDayPlus(-6), to: today };
+  if (choice === "30d") return { from: istDayPlus(-29), to: today };
+  if (choice === "month") return { from: `${today.slice(0, 7)}-01`, to: today };
   if (choice === "custom") return { from, to };
   return { from: "", to: "" };
 }
@@ -763,6 +765,10 @@ export default function WallTable({ view }: { view: WallView }) {
   const [uploaded, setUploaded] = useSessionState(`wall:${view}:uploaded`, "");
   const [upFrom, setUpFrom] = useSessionState(`wall:${view}:upFrom`, "");
   const [upTo, setUpTo] = useSessionState(`wall:${view}:upTo`, "");
+  // The day the donation was made: the same choices.
+  const [donated, setDonated] = useSessionState(`wall:${view}:donated`, "");
+  const [doFrom, setDoFrom] = useSessionState(`wall:${view}:doFrom`, "");
+  const [doTo, setDoTo] = useSessionState(`wall:${view}:doTo`, "");
   // "": every brick; "any": only bricks a devotee added; otherwise one devotee's id.
   const [devotee, setDevotee] = useSessionState(`wall:${view}:devotee`, "");
   // A notification opens this page as /seva-wall?search=<phone>, so the brick it is
@@ -822,6 +828,9 @@ export default function WallTable({ view }: { view: WallView }) {
       const range = uploadedRange(uploaded, upFrom, upTo);
       if (range.from) qs.set("uploaded_from", range.from);
       if (range.to) qs.set("uploaded_to", range.to);
+      const dRange = uploadedRange(donated, doFrom, doTo);
+      if (dRange.from) qs.set("donated_from", dRange.from);
+      if (dRange.to) qs.set("donated_to", dRange.to);
       try {
         setData(await apiClient.get<Response>(`/api/seva-wall?${qs}`, { signal }));
         setError(null);
@@ -830,7 +839,7 @@ export default function WallTable({ view }: { view: WallView }) {
         setError((e as Error).message);
       }
     },
-    [role, allowed, view, stage, kind, priority, devotee, query, page, uploaded, upFrom, upTo]
+    [role, allowed, view, stage, kind, priority, devotee, query, page, uploaded, upFrom, upTo, donated, doFrom, doTo]
   );
 
   useEffect(() => {
@@ -945,7 +954,7 @@ export default function WallTable({ view }: { view: WallView }) {
   const counts = data?.counts ?? {};
   const { title, subtitle } = TITLES[view];
   const showMoney = !isPrinter; // phone, amount and receipt are not the printer's to see
-  const cols = (view === "print" ? (isPrinter ? 6 : 8) : view === "contact" ? 10 : 11) + 1; // + Crate
+  const cols = (view === "print" ? (isPrinter ? 6 : 8) : view === "contact" ? 10 : 11) + 2; // + Crate, Picture uploaded
 
   const stageTabs = [
     { key: "", label: "All", count: (counts.to_call ?? 0) + (counts.called ?? 0) + (counts.failed ?? 0) + (counts.sent ?? 0) },
@@ -1147,6 +1156,7 @@ export default function WallTable({ view }: { view: WallView }) {
             <span className="text-[0.8125rem] text-ink-muted">
               {view === "print" && isPrinter ? `waiting ${waiting(r.donated_at)}` : shortDate(r.donated_at)}
             </span>
+            {r.uploaded_at && <span className="text-[0.8125rem] text-ink-muted">Uploaded {dateTime(r.uploaded_at)}</span>}
             {r.origin === "manual" && <AddedBy row={r} isAdmin={isAdmin} onChanged={() => void load()} />}
           </div>
           {(canUpload || r.crate) && (
@@ -1357,12 +1367,37 @@ export default function WallTable({ view }: { view: WallView }) {
           <option value="today">Uploaded today</option>
           <option value="yesterday">Uploaded yesterday</option>
           <option value="7d">Uploaded in the last 7 days</option>
+          <option value="30d">Uploaded in the last 30 days</option>
+          <option value="month">Uploaded this month</option>
           <option value="custom">Uploaded between…</option>
         </Select>
         {uploaded === "custom" && (
           <>
             <Input type="date" aria-label="Uploaded from" value={upFrom} max={upTo || undefined} onChange={(e) => { setUpFrom(e.target.value); setPage(1); }} className="w-40" />
             <Input type="date" aria-label="Uploaded to" value={upTo} min={upFrom || undefined} onChange={(e) => { setUpTo(e.target.value); setPage(1); }} className="w-40" />
+          </>
+        )}
+        <Select
+          value={donated}
+          onChange={(v) => {
+            setDonated(v);
+            setPage(1);
+          }}
+          ariaLabel="Donation date"
+          className="w-48"
+        >
+          <option value="">Donation date: any time</option>
+          <option value="today">Donated today</option>
+          <option value="yesterday">Donated yesterday</option>
+          <option value="7d">Donated in the last 7 days</option>
+          <option value="30d">Donated in the last 30 days</option>
+          <option value="month">Donated this month</option>
+          <option value="custom">Donated between…</option>
+        </Select>
+        {donated === "custom" && (
+          <>
+            <Input type="date" aria-label="Donated from" value={doFrom} max={doTo || undefined} onChange={(e) => { setDoFrom(e.target.value); setPage(1); }} className="w-40" />
+            <Input type="date" aria-label="Donated to" value={doTo} min={doFrom || undefined} onChange={(e) => { setDoTo(e.target.value); setPage(1); }} className="w-40" />
           </>
         )}
         {view !== "contact" && (
@@ -1432,6 +1467,7 @@ export default function WallTable({ view }: { view: WallView }) {
           <Th>Crate</Th>
           {view === "print" && isPrinter && <Th>Waiting</Th>}
           {view !== "print" && <Th>Date</Th>}
+          <Th>Picture uploaded</Th>
           <Th>Status</Th>
           {view === "contact" && canContact && <Th>Contact</Th>}
           {view === "contact" && canContact && <Th>Update</Th>}
@@ -1535,6 +1571,7 @@ export default function WallTable({ view }: { view: WallView }) {
                   </Td>
                   {view === "print" && isPrinter && <Td className="whitespace-nowrap">{waiting(r.donated_at)}</Td>}
                   {view !== "print" && <Td className="whitespace-nowrap">{shortDate(r.donated_at)}</Td>}
+                  <Td className="whitespace-nowrap text-xs text-ink-muted">{r.uploaded_at ? dateTime(r.uploaded_at) : "-"}</Td>
                   <Td>
                     {statusBlock(r)}
                   </Td>

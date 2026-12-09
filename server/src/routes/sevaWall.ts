@@ -308,6 +308,9 @@ router.get('/', allow(...LOOK), async (req, res) => {
   const isDay = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
   const upFrom = isDay(req.query.uploaded_from);
   const upTo = isDay(req.query.uploaded_to);
+  // The day the donation was made (the brick's own date), as IST calendar days.
+  const doFrom = isDay(req.query.donated_from);
+  const doTo = isDay(req.query.donated_to);
   const screenFilters = (vals: unknown[]): string[] => {
     const w2: string[] = [];
     if (kind) {
@@ -334,6 +337,10 @@ router.get('/', allow(...LOOK), async (req, res) => {
       w2.push(`EXISTS (SELECT 1 FROM seva_wall_pictures upl
                            WHERE upl.item_id = w.item_id AND upl.state = 'current'
                              AND (upl.uploaded_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $${vals.length - 1}::date AND $${vals.length}::date)`);
+    }
+    if (doFrom || doTo) {
+      vals.push(doFrom ?? '1970-01-01', doTo ?? '9999-12-31');
+      w2.push(`(w.donated_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $${vals.length - 1}::date AND $${vals.length}::date`);
     }
     if (search && role !== 'brick_printer') {
       vals.push(`%${search}%`);

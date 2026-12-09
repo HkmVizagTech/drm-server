@@ -101,6 +101,17 @@ async function main() {
   check('the sheet is filed under the devotee', imp.status === 200 && (await pool.query(`SELECT COUNT(*)::int AS n FROM seva_wall_items WHERE created_by = $1`, [gUser])).rows[0].n === 3, imp.body);
   check('a bad devotee refuses the sheet', (await call('POST', '/api/seva-wall/bulk', admin, { ...sheet, dry_run: true, devotee_id: old })).status === 400);
 
+  // the donation-date filter (a record added by hand with a donation date), and the upload date in each row
+  const dated = await call('POST', '/api/seva-wall', admin, rec('06', { donated_on: '2026-03-15' }));
+  const inMarch = await call('GET', '/api/seva-wall?view=all&donated_from=2026-03-01&donated_to=2026-03-31', admin);
+  check('donated between: only the March brick', dated.status === 201 && (inMarch.body.rows ?? []).length === 1 && inMarch.body.rows[0].honoree_name === 'Honoree 06', inMarch.body.rows?.map((x: any) => x.honoree_name));
+  const none = await call('GET', '/api/seva-wall?view=all&donated_from=2025-01-01&donated_to=2025-01-31', admin);
+  check('donated in a month with none: empty', (none.body.rows ?? []).length === 0, none.body.rows?.length);
+  const fromOnly = await call('GET', '/api/seva-wall?view=all&donated_from=2026-03-16', admin);
+  check('one end alone is fine', (fromOnly.body.rows ?? []).every((x: any) => x.honoree_name !== 'Honoree 06') && (fromOnly.body.rows ?? []).length > 0, fromOnly.body.rows?.length);
+  const bogus = await call('GET', '/api/seva-wall?view=all&donated_from=not-a-date', admin);
+  check('a bad date is ignored, not an error', bogus.status === 200 && (bogus.body.rows ?? []).length > 0, bogus.status);
+
   // the other devotee cannot see them
   check("one devotee never sees another's bricks", (await call('GET', '/api/seva-wall/mine', tok(radhaUser, 'devotee'))).body.rows.every((x: any) => !/Sheet/.test(x.honoree_name)));
 
