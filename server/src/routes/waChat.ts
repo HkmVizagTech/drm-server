@@ -675,6 +675,8 @@ webhookRouter.post('/gupshup-sent', async (req, res) => {
   const messageId = String(b.message_id ?? '').trim().slice(0, 60);
   if (!isValidKey(key) || !messageId) return res.status(400).json({ error: 'phone and message_id are required.' });
   const kind = String(b.kind ?? '');
+  // A named campaign sent from outside the site (e.g. a Gupshup template sent by hand).
+  const custom = String(b.campaign_name ?? '').trim().slice(0, 100);
   const sentAt = b.sent_at ? new Date(String(b.sent_at)) : new Date();
   try {
     const r = await recordGupshupOutbound({
@@ -682,8 +684,8 @@ webhookRouter.post('/gupshup-sent', async (req, res) => {
       providerMsgId: messageId,
       body: String(b.text ?? '').trim().slice(0, 4000) || null,
       templateName: String(b.label ?? '').trim().slice(0, 120) || null,
-      campaignId: siteCampaignId(kind),
-      campaignName: kind === 'receipt' ? 'Donation receipt (HKM site)' : kind === 'pending' ? 'Pending-payment reminder (HKM site)' : SITE_CAMPAIGN_NAME,
+      campaignId: custom ? `site-${custom.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30)}` : siteCampaignId(kind),
+      campaignName: custom ? custom : kind === 'receipt' ? 'Donation receipt (HKM site)' : kind === 'pending' ? 'Pending-payment reminder (HKM site)' : SITE_CAMPAIGN_NAME,
       status: 'sent',
       at: Number.isNaN(sentAt.getTime()) ? new Date() : sentAt,
     });

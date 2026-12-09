@@ -163,6 +163,9 @@ async function main() {
   const pm = await msgs('9866666666');
   check('a tick that came first is completed by the report', pm.length === 1 && /Gau seva/.test(pm[0].body) && pm[0].campaign_name === 'Pending-payment reminder (HKM site)', pm);
 
+  await siteSent({ phone: '9877777777', message_id: 'gc-1', campaign_name: 'Gita Challenge (Male)', label: 'geeta_challenge_registration', text: 'Gita challenge: group link sent.' });
+  const gc = (await call('GET', '/api/wa-chat/campaigns')).body.campaigns.find((c: any) => c.name === 'Gita Challenge (Male)');
+  check('a hand-sent Gupshup campaign is listed under its own name', gc?.platform === 'gupshup' && gc.sent === 1, gc);
   const gl = (await call('GET', '/api/wa-chat/conversations?filter=campaign&channel=gupshup')).body.conversations;
   const flxL = (await call('GET', '/api/wa-chat/conversations?filter=campaign&channel=flaxxa')).body.conversations;
   check('the chat list can be limited to the Gupshup number', gl.some((c: any) => c.phone === '9855555555') && !flxL.some((c: any) => c.phone === '9855555555'), [gl.length, fl.length]);
