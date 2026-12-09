@@ -205,8 +205,9 @@ export function thanksMessage(r: Pick<Row, "donor_name" | "kind" | "image_url" |
     "",
     `Thank you for your generous support towards our ${KIND_LABEL[r.kind]}. We are deeply grateful for your contribution to the construction of the Sri Srinivasa Govinda Temple.`,
   ];
-  // The image's own link, so the message shows the picture and no DRM address.
-  const link = r.image_url ?? r.share_url;
+  // The brick's page link first: its Open Graph tags make WhatsApp show the picture as a preview card under the
+  // message. A bare image link often shows as plain text with no picture. The image's own link is the fallback.
+  const link = r.share_url ?? r.image_url;
   // When DRM sends the picture itself it is right above this text, so there is no link to give.
   if (attached) lines.push("", "Here is a picture of your brick with your name printed.");
   else if (link) lines.push("", "Here is a picture of your brick with your name printed:", link);
