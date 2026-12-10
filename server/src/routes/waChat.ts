@@ -15,6 +15,7 @@ import {
   campaignCsv, campaignPeople, campaignSummary, CAMPAIGN_ID_RE, checkIn, cleanupNumbers, gateCounts, gateList, linkCsv,
   linkDonations, listCampaigns, setTag, tagSuggestions, TABS, undoCheckIn, type Tab,
 } from '../services/waCampaigns';
+import { omniSignatureOk, ingestOmni } from '../services/omniInbound';
 import { searchContacts, syncContacts, syncStatus } from '../services/whatsappContacts';
 import { importHistory, importStatus } from '../services/waHistoryImport';
 import { buildDonorProfile, findDonorPerson } from '../services/donorProfile';
@@ -656,6 +657,26 @@ webhookRouter.post('/gupshup', async (req, res) => {
     res.json({ ok: true, ...r });
   } catch (e) {
     console.error('gupshup webhook error:', (e as Error).message);
+    res.json({ ok: true });
+  }
+});
+
+/**
+ * Omni Suite's outbound webhook (Developer > API > Outbound webhooks). Every delivery is signed:
+ *   X-Omnio-Signature: t=<unix_ts>,v1=<hex HMAC-SHA256 of "<t>.<raw body>" with the whsec_ secret>, valid for 5 minutes.
+ * The secret is OMNIO_WEBHOOK_SECRET. Verified events are kept in wa_omni_events (the last 300) while the reply format
+ * is being wired in; see services/omniInbound.ts.
+ */
+webhookRouter.post('/omni', async (req, res) => {
+  const secret = process.env.OMNIO_WEBHOOK_SECRET;
+  if (!secret) return res.status(503).json({ error: 'Omni webhook is not configured (OMNIO_WEBHOOK_SECRET).' });
+  const raw = (req as unknown as { rawBody?: Buffer }).rawBody;
+  if (!raw || !omniSignatureOk(String(req.headers['x-omnio-signature'] ?? ''), raw, secret)) return res.status(401).json({ error: 'Unauthorized' });
+  try {
+    const r = await ingestOmni(req.body, raw.toString('utf8'));
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    console.error('omni webhook error:', (e as Error).message);
     res.json({ ok: true });
   }
 });

@@ -3743,3 +3743,10 @@ ALTER TABLE birthday_greetings ADD COLUMN IF NOT EXISTS skipped TEXT;
 ALTER TABLE wa_messages ADD COLUMN IF NOT EXISTS channel VARCHAR(10) NOT NULL DEFAULT 'flaxxa';
 ALTER TABLE wa_conversations ADD COLUMN IF NOT EXISTS gupshup_last_inbound_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_wa_msg_provider_gs ON wa_messages (provider_msg_id) WHERE channel = 'gupshup' AND provider_msg_id IS NOT NULL;
+
+/* Events Omni Suite posted to DRM (signature already verified), kept briefly while the reply format is wired in. */
+CREATE TABLE IF NOT EXISTS wa_omni_events (
+  id BIGSERIAL PRIMARY KEY,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  body TEXT NOT NULL
+);
