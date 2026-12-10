@@ -472,7 +472,7 @@ function NewChatPanel({ isAdmin, onPick, onImported }: { isAdmin: boolean; onPic
       <div className="flex items-center justify-between gap-2 border-t border-line-soft pt-2 text-2xs text-ink-muted">
         <span>
           {sync?.status === "running"
-            ? `Copying Flaxxa contacts… page ${sync.page} of ${sync.pages || "?"}`
+            ? `Copying contacts… page ${sync.page} of ${sync.pages || "?"}`
             : sync?.status === "failed"
               ? `Last sync stopped: ${sync.error}`
               : sync && sync.stored > 0
@@ -844,7 +844,7 @@ function ChatInner() {
 
   function pickFile(f: File | undefined | null) {
     if (!f) return;
-    // A picture or file can only go from the Flaxxa number, so attaching one switches to it.
+    // A picture or file can only go from the Omni number, so attaching one switches to it.
     if (channel === "gupshup") setChannel("flaxxa");
     if (f.size > MAX_MB * 1048576) return toast(`That file is larger than ${MAX_MB} MB.`, { tone: "danger" });
     const reader = new FileReader();
@@ -914,7 +914,7 @@ function ChatInner() {
   const gsMs = current?.gupshup_window_ends_at ? new Date(current.gupshup_window_ends_at).getTime() - now : 0;
   const gsReplied = !!current && !!current.gupshup_window_open && gsMs > 0;
   const hasGupshup = !!status?.gupshup?.configured;
-  // Only text can be sent from the Gupshup number: a picture or a template needs the Flaxxa one.
+  // Only text can be sent from the Gupshup number: a picture or a template needs the Omni one.
   const onGupshup = hasGupshup && channel === "gupshup";
   const totalUnread = convs.reduce((n, c) => n + (c.unread_count > 0 ? 1 : 0), 0);
 
@@ -946,7 +946,7 @@ function ChatInner() {
             ))}
           </div>}
           {!newOpen && <div role="tablist" aria-label="Which number" className="flex gap-1 rounded-[10px] bg-neutral-200/70 p-1 text-[0.75rem]">
-            {([["all", "Both numbers"], ["flaxxa", "Flaxxa number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
+            {([["all", "Both numbers"], ["flaxxa", "Omni number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
               <button key={k} role="tab" aria-selected={numFilter === k} onClick={() => setNumFilter(k)} className={`min-h-8 flex-1 whitespace-nowrap rounded-[8px] px-2 py-1 font-medium transition-all ${numFilter === k ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"}`}>{label}</button>
             ))}
           </div>}
@@ -1030,7 +1030,7 @@ function ChatInner() {
               <div className="hidden items-center gap-2 sm:flex">
                 {current.opted_out ? <Badge tone="danger">Said STOP</Badge> : (
                   <>
-                    {replied && <Badge tone="good" dot>{hasGupshup ? "Flaxxa · " : ""}Replied · {leftLabel(windowMs)} left to chat freely</Badge>}
+                    {replied && <Badge tone="good" dot>{hasGupshup ? "Omni · " : ""}Replied · {leftLabel(windowMs)} left to chat freely</Badge>}
                     {gsReplied && <Badge tone="good" dot>Gupshup · Replied · {leftLabel(gsMs)} left to chat freely</Badge>}
                   </>
                 )}
@@ -1060,7 +1060,7 @@ function ChatInner() {
 
             {msgs.some((m) => m.channel === "gupshup") && msgs.some((m) => m.channel !== "gupshup") && (
               <div role="tablist" aria-label="Show messages of" className="flex gap-1 border-b border-line-soft bg-surface px-3 py-1.5 text-[0.75rem]">
-                {([["all", "All messages"], ["flaxxa", "Flaxxa number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
+                {([["all", "All messages"], ["flaxxa", "Omni number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
                   <button key={k} role="tab" aria-selected={threadView === k} onClick={() => setThreadView(k)} className={`rounded-full px-3 py-1 font-medium transition-all ${threadView === k ? "bg-brand-600 text-white" : "bg-neutral-200/70 text-ink-muted hover:text-ink"}`}>{label}</button>
                 ))}
               </div>
@@ -1091,7 +1091,7 @@ function ChatInner() {
                     <div className={`flex ${out ? "justify-end" : "justify-start"} ${groupStart ? "mt-4" : "mt-1.5"}`}>
                       <div className={`relative max-w-[82%] rounded-[20px] px-3.5 py-2 text-[0.9688rem] leading-snug sm:max-w-[68%] ${out ? `rounded-br-md ${m.status === "failed" ? "bg-red-50 text-ink ring-1 ring-red-200" : "bg-brand-600 text-white"}` : "rounded-bl-md bg-white text-ink shadow-[0_1px_1px_rgba(0,0,0,0.05)] ring-1 ring-black/[0.06]"}`}>
                         {out && groupStart && m.sent_by_name && <p className={`mb-0.5 text-2xs font-semibold ${m.status === "failed" ? "text-brand-700" : "text-white/75"}`}>{m.sent_by_name}</p>}
-                        <p className={`mb-0.5 text-2xs font-semibold uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/80" : "text-ink-soft"}`}>{m.channel === "gupshup" ? "Gupshup number" : "Flaxxa number"}{out ? " · sent" : " · received"}</p>
+                        <p className={`mb-0.5 text-2xs font-semibold uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/80" : "text-ink-soft"}`}>{m.channel === "gupshup" ? "Gupshup number" : "Omni number"}{out ? " · sent" : " · received"}</p>
                         {m.campaign_name ? (
                           <p className={`mb-0.5 text-2xs font-medium uppercase tracking-wide ${out && m.status !== "failed" ? "text-white/70" : "text-ink-faint"}`} title={m.template_name ? `Template ${m.template_name}` : undefined}>Campaign · {m.campaign_name}</p>
                         ) : m.template_name ? (
@@ -1145,7 +1145,7 @@ function ChatInner() {
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="text-ink-muted">Send from</span>
                       <div role="radiogroup" aria-label="Send from which number" className="inline-flex rounded-full bg-neutral-200/70 p-0.5">
-                        {([["flaxxa", "Flaxxa number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
+                        {([["flaxxa", "Omni number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
                           <button key={k} type="button" role="radio" aria-checked={channel === k} onClick={() => { setChannel(k); if (k === "gupshup") setFile(null); }} className={`rounded-full px-3 py-1 font-medium transition-all ${channel === k ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"}`}>
                             {label}
                           </button>
@@ -1157,7 +1157,7 @@ function ChatInner() {
                   {!(onGupshup ? gsReplied : replied) && (
                     <p className="text-xs text-amber-700">
                       {onGupshup
-                        ? "This person has not written to the Gupshup number in the last 24 hours. WhatsApp may refuse a normal message - if it does, the message shows why. Switch to the Flaxxa number to send a template."
+                        ? "This person has not written to the Gupshup number in the last 24 hours. WhatsApp may refuse a normal message - if it does, the message shows why. Switch to the Omni number to send a template."
                         : "No reply from this person in the last 24 hours. WhatsApp may refuse a normal message - if it does, the message shows why and you can send a template (📋)."}
                     </p>
                   )}
@@ -1177,8 +1177,8 @@ function ChatInner() {
                   )}
                   <div className="flex items-end gap-2">
                     <input ref={fileInput} type="file" accept={ACCEPT} className="hidden" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
-                    <button type="button" disabled={onGupshup} onClick={() => fileInput.current?.click()} aria-label="Attach a picture or file" title={onGupshup ? "Pictures go from the Flaxxa number" : "Attach a picture or file"} className="grid h-10 w-10 flex-none place-items-center rounded-full text-ink-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent"><Paperclip /></button>
-                    <button type="button" disabled={onGupshup} onClick={() => setShowTpl(true)} aria-label="Send a template" title={onGupshup ? "Templates go from the Flaxxa number" : "Send an approved template"} className="grid h-10 w-10 flex-none place-items-center rounded-full text-ink-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent"><Icon name="fileText" size={18} /></button>
+                    <button type="button" disabled={onGupshup} onClick={() => fileInput.current?.click()} aria-label="Attach a picture or file" title={onGupshup ? "Pictures go from the Omni number" : "Attach a picture or file"} className="grid h-10 w-10 flex-none place-items-center rounded-full text-ink-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent"><Paperclip /></button>
+                    <button type="button" disabled={onGupshup} onClick={() => setShowTpl(true)} aria-label="Send a template" title={onGupshup ? "Templates go from the Omni number" : "Send an approved template"} className="grid h-10 w-10 flex-none place-items-center rounded-full text-ink-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent"><Icon name="fileText" size={18} /></button>
                     <button type="button" onClick={() => setQuickOpen((v) => !v)} aria-label="Quick replies" title="Quick replies" className={`grid h-10 w-10 flex-none place-items-center rounded-full hover:bg-sunken ${quickOpen ? "bg-brand-50 text-brand-700" : "text-ink-muted hover:text-ink"}`}><Icon name="sparkle" size={18} /></button>
                     <Textarea
                       rows={Math.min(8, Math.max(1, draft.split("\n").length))}

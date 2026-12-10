@@ -61,7 +61,7 @@ export default function WhatsAppCampaignsPage() {
   const [platform, setPlatform] = useState<"all" | "flaxxa" | "gupshup">("all");
   const answers = (list ?? []).some(hasAnswers);
   const shown = (list ?? []).filter((c) => platform === "all" || c.platform === platform || c.platform === "both");
-  const PLATFORM_LABEL = { flaxxa: "Flaxxa number", gupshup: "Gupshup number", both: "Both numbers" } as const;
+  const PLATFORM_LABEL = { flaxxa: "Omni number", gupshup: "Gupshup number", both: "Both numbers" } as const;
 
   return (
     <div className="space-y-4">
@@ -79,7 +79,7 @@ export default function WhatsAppCampaignsPage() {
         <>
           <Cleanup />
           <div role="tablist" aria-label="Sent from" className="flex w-fit gap-1 rounded-[10px] bg-neutral-200/70 p-1 text-[0.8125rem]">
-            {([["all", "All"], ["flaxxa", "Flaxxa number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
+            {([["all", "All"], ["flaxxa", "Omni number"], ["gupshup", "Gupshup number"]] as const).map(([k, label]) => (
               <button key={k} role="tab" aria-selected={platform === k} onClick={() => setPlatform(k)} className={`min-h-9 whitespace-nowrap rounded-[8px] px-3.5 py-1.5 font-medium transition-all ${platform === k ? "bg-surface text-ink shadow-flat" : "text-ink-muted hover:text-ink"}`}>{label}</button>
             ))}
           </div>

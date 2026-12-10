@@ -259,7 +259,7 @@ function WhereToSendDialog({ row, to, checking, contribute, onClose, onDrm }: { 
         >
           <span className="mt-0.5 grid h-9 w-9 flex-none place-items-center rounded-full bg-brand-50 text-brand-700"><Icon name="message" size={18} /></span>
           <span className="min-w-0">
-            <span className="block font-semibold text-ink">{checking ? "Opening…" : "Flaxxa WhatsApp (the temple's number, from DRM)"}</span>
+            <span className="block font-semibold text-ink">{checking ? "Opening…" : "Omni WhatsApp (the temple's number, from DRM)"}</span>
             <span className="mt-0.5 block text-ink-muted">Opens the chat in DRM with the brick picture attached, ready to send. If {donor} has not written in the last 24 hours, it uses the approved brick template.</span>
           </span>
         </button>

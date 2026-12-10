@@ -533,7 +533,7 @@ function GreetingSettings() {
           <div>
             <p className="mb-1 text-sm font-medium text-ink-soft">Normal link</p>
             <Input value={greetingLink} onChange={(e) => setGreetingLink(e.target.value)} placeholder="https://…" className="max-w-xl" />
-            <p className="mt-1 text-xs text-ink-faint">Put it on the template&apos;s button in Flaxxa. It is also what an admin sends from the birthday list.</p>
+            <p className="mt-1 text-xs text-ink-faint">Put it on the template&apos;s button in Omni Suite. It is also what an admin sends from the birthday list.</p>
           </div>
           <div>
             <p className="mb-1 text-sm font-medium text-ink-soft">Campaign name the normal link carries</p>
@@ -565,7 +565,7 @@ function GreetingSettings() {
         />
         {!data.templates.length && (
           <p className="mt-2 text-sm text-ink-muted">
-            No usable template yet. Create one in Flaxxa with one fill-in, {"{{1}}"} for the donor&apos;s name, and wait for Meta to approve it.
+            No usable template yet. Create one in Omni Suite with one fill-in, {"{{1}}"} for the donor&apos;s name, and wait for Meta to approve it.
           </p>
         )}
         {chosen && <p className="mt-3 whitespace-pre-line rounded-lg bg-sunken px-3 py-2 text-sm text-ink-soft">{chosen.body}</p>}

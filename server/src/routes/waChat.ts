@@ -16,6 +16,7 @@ import {
   linkDonations, listCampaigns, setTag, tagSuggestions, TABS, undoCheckIn, type Tab,
 } from '../services/waCampaigns';
 import { omniSignatureOk, ingestOmni } from '../services/omniInbound';
+import { useOmni } from '../services/omni';
 import { searchContacts, syncContacts, syncStatus } from '../services/whatsappContacts';
 import { importHistory, importStatus } from '../services/waHistoryImport';
 import { buildDonorProfile, findDonorPerson } from '../services/donorProfile';
@@ -107,6 +108,8 @@ router.get('/contacts/sync', async (_req, res) => res.json(await syncStatus()));
 // Copying all of Flaxxa's contacts takes a while; it runs in the background and reports its progress.
 router.post('/contacts/sync', authorize('admin'), async (_req, res) => {
   if (!providerFor().configured()) return res.status(503).json({ error: 'WhatsApp is not set up on this server yet (OMNIO_API_KEY).' });
+  // Omni has no contact list to copy; the contacts already saved stay, and anyone who messages is added by the chat itself.
+  if (useOmni()) return res.status(409).json({ error: 'Contacts are no longer copied from Flaxxa. People appear here when they message or are messaged.' });
   const st = await syncStatus();
   if (st.status === 'running') return res.status(202).json({ started: false, running: true });
   void syncContacts();
