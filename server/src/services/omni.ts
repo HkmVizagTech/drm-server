@@ -183,7 +183,9 @@ export const omniProvider: WaProvider = {
       .map((t) => {
         const nums = [...t.body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]));
         const paramCount = nums.length ? Math.max(...nums) : t.variables.filter((v) => /^\d+$/.test(v)).length;
-        return { name: t.slug, language: t.locale, body: t.body, paramCount, header: t.header };
+        // The Meta name (underscores), not Omni's slug: it is what DRM has always stored and what Flaxxa expects, so saved
+        // campaigns, settings and a switch back to Flaxxa all keep working. Sending turns it into the slug (resolveSlug).
+        return { name: t.display_name, language: t.locale, body: t.body, paramCount, header: t.header };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
   },
