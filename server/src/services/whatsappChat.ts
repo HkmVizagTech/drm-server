@@ -616,7 +616,8 @@ async function flagWallFailure(messageId: string, reason: string): Promise<void>
   }
 }
 
-/** A Seva wall brick's message reached the donor: tick the brick "WhatsApp sent", as the button would. */
+/** A Seva wall brick's message reached the donor: the brick is done ("WhatsApp sent"), as the button would make it - unless
+ *  a call-again day is pending. A call is no longer needed first. */
 async function markWallDelivered(messageId: string): Promise<void> {
   try {
     const r = await pool.query(
@@ -624,9 +625,9 @@ async function markWallDelivered(messageId: string): Promise<void> {
           SET whatsapp_sent_at = COALESCE(i.whatsapp_sent_at, NOW()),
               whatsapp_failed_at = NULL, whatsapp_failed_note = NULL,
               whatsapp_sent_by = COALESCE(i.whatsapp_sent_by, m.sent_by),
-              status  = CASE WHEN i.called_at IS NOT NULL AND i.follow_up_on IS NULL THEN 'sent' ELSE i.status END,
-              sent_at = CASE WHEN i.called_at IS NOT NULL AND i.follow_up_on IS NULL THEN COALESCE(i.whatsapp_sent_at, NOW()) ELSE i.sent_at END,
-              sent_by = CASE WHEN i.called_at IS NOT NULL AND i.follow_up_on IS NULL THEN COALESCE(i.whatsapp_sent_by, m.sent_by) ELSE i.sent_by END,
+              status  = CASE WHEN i.follow_up_on IS NULL THEN 'sent' ELSE i.status END,
+              sent_at = CASE WHEN i.follow_up_on IS NULL THEN COALESCE(i.whatsapp_sent_at, NOW()) ELSE i.sent_at END,
+              sent_by = CASE WHEN i.follow_up_on IS NULL THEN COALESCE(i.whatsapp_sent_by, m.sent_by) ELSE i.sent_by END,
               updated_at = NOW()
          FROM wa_messages m
         WHERE m.id = $1 AND i.id = m.wall_item_id AND i.status = 'in_review' AND i.whatsapp_sent_at IS NULL

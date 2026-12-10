@@ -111,10 +111,12 @@ async function main() {
   check('refused by WhatsApp: the brick is NOT marked sent', r.status === 200 && !ri.whatsapp_sent_at && ri.status === 'in_review', { r, ri });
   let fl = (await pool.query(`SELECT whatsapp_failed_at, whatsapp_failed_note FROM seva_wall_items WHERE id = $1`, [refused])).rows[0];
   check('...but it is flagged "WhatsApp failed", with the reason', !!fl.whatsapp_failed_at && /Re-engagement/i.test(fl.whatsapp_failed_note ?? ''), fl);
-  // A real delivery that arrives after the failure clears the flag and marks it sent.
+  // A real delivery that arrives after the failure clears the flag and marks it sent - and, with no call made, finishes it.
+  await pool.query(`UPDATE seva_wall_items SET called_at = NULL WHERE id = $1`, [refused]);
   await ingestWebhook({ entry: [{ changes: [{ value: { statuses: [{ id: 'wamid.WALL2', status: 'delivered', recipient_id: '919876500009', timestamp: String(Math.floor(Date.now() / 1000)) }] } }] }] });
-  fl = (await pool.query(`SELECT whatsapp_failed_at, whatsapp_sent_at FROM seva_wall_items WHERE id = $1`, [refused])).rows[0];
+  fl = (await pool.query(`SELECT whatsapp_failed_at, whatsapp_sent_at, status FROM seva_wall_items WHERE id = $1`, [refused])).rows[0];
   check('a later delivery clears the flag and marks it sent', fl.whatsapp_failed_at === null && !!fl.whatsapp_sent_at, fl);
+  check('...and finishes the brick even though no call was logged first', fl.status === 'sent', fl);
 
   console.log('\n--- the checks ---');
   check('an accountant cannot send', (await post(a, { message: MSG }, 'accountant', ACCT)).status === 403);

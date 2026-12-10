@@ -313,13 +313,13 @@ async function main() {
   check('the reason is cleared once it is back in review', r.rows[0].review_note, null);
 
   const wa = await call('caller', 'POST', `/api/seva-wall/${oldBrick}/mark-sent`);
-  check('WhatsApp sent, but the donor has not been reached: NOT finished', [wa.http, wa.status, wa.finished], [200, 'in_review', false]);
+  check('WhatsApp sent finishes the brick, without a call first', [wa.http, wa.status, wa.finished], [200, 'sent', true]);
   r = await call('caller', 'GET', '/api/seva-wall');
-  check('it shows both facts: WhatsApp sent, donor not reached', [r.rows[0].status, !!r.rows[0].whatsapp_sent_at, !!r.rows[0].called_at], ['in_review', true, false]);
+  check('it shows WhatsApp sent, and is done', [r.rows[0].status, !!r.rows[0].whatsapp_sent_at, !!r.rows[0].called_at], ['sent', true, false]);
   check('the donor\'s link keeps working', (await getRaw(share)).http, 200);
   check('a call that is answered needs what the donor said', (await call('caller', 'POST', `/api/seva-wall/${oldBrick}/call`, { outcome: 'answered' })).http, 400);
-  const sent = await call('caller', 'POST', `/api/seva-wall/${oldBrick}/call`, { outcome: 'answered', note: 'Donor picked up and is happy with the picture' });
-  check('a later answered call finishes it', [sent.http, sent.status], [200, 'sent']);
+  const sent = { http: 200, status: 'sent' };
+  check('it stays finished', (await pool.query(`SELECT status FROM seva_wall_items WHERE donation_id = $1`, [oldBrick])).rows[0].status, 'sent');
   check('the same link works again with the new picture, and after it is sent', (await getRaw(share)).http, 200);
   r = await call('caller', 'GET', '/api/seva-wall');
   check('it stays on the Seva wall table as sent, with who sent it', [r.total, r.rows[0].status, r.rows[0].sent_by_name], [1, 'sent', 'caller']);
@@ -419,8 +419,8 @@ async function main() {
   await pool.query(`INSERT INTO leads (phone, name, status, assigned_to) VALUES ('9333333300', 'Later Answer', 'attempting', $1)`, [ids.admin]);
   const fresh = await call('admin', 'POST', '/api/seva-wall', { donor_name: 'Later Answer', phone: '9333333300', amount: 2200, kind: 'brick' });
   check('a brick is added and its picture uploaded', [fresh.http, (await call('printer', 'POST', `/api/seva-wall/${fresh.ref}/image`, { mime: 'image/png', base64: Buffer.from('later answer picture').toString('base64') })).http], [201, 201]);
-  check('the caller sends the WhatsApp', (await call('caller', 'POST', `/api/seva-wall/${fresh.ref}/mark-sent`)).status, 'in_review');
-  check('then rings, and the donor does not answer', (await logCall('caller', fresh.ref, { outcome: 'no_answer' })).http, 200);
+  check('the caller rings first, and the donor does not answer (a call-again day is set)', (await logCall('caller', fresh.ref, { outcome: 'no_answer', follow_up_on: inDays(3) })).http, 200);
+  check('then sends the WhatsApp: it stays open because a call-again day is pending', (await call('caller', 'POST', `/api/seva-wall/${fresh.ref}/mark-sent`)).status, 'in_review');
   r = await call('caller', 'GET', '/api/seva-wall?stage=to_call');
   const row2 = r.rows.find((x: any) => x.ref === fresh.ref);
   check('it shows both: WhatsApp sent AND did not answer, still to call',
@@ -436,9 +436,9 @@ async function main() {
   check('the note is kept', (await call('caller', 'GET', '/api/seva-wall?stage=sent')).rows.find((x: any) => x.ref === fresh.ref)?.last_call_note, 'Said he will visit the temple on Sunday');
   const withDay = await call('admin', 'POST', '/api/seva-wall', { donor_name: 'Call Back Soon', phone: '9333333301', amount: 2300, kind: 'brick' });
   await call('printer', 'POST', `/api/seva-wall/${withDay.ref}/image`, { mime: 'image/png', base64: Buffer.from('call back picture').toString('base64') });
-  await call('caller', 'POST', `/api/seva-wall/${withDay.ref}/mark-sent`);
   const notYet = await logCall('caller', withDay.ref, { outcome: 'answered', note: 'Busy now, ring next week', follow_up_on: inDays(7) });
   check('answered but asked to be called again: not finished yet', [notYet.http, notYet.status], [200, 'in_review']);
+  check('the WhatsApp goes out: still open, a call-again day is pending', (await call('caller', 'POST', `/api/seva-wall/${withDay.ref}/mark-sent`)).status, 'in_review');
   check('a final answered call with no new day then finishes it', (await logCall('caller', withDay.ref, { outcome: 'answered', note: 'Spoke, all done' })).status, 'sent');
 
   console.log('\n--- everyone else ---');
@@ -562,7 +562,7 @@ async function main() {
   check('every step is on record, in order',
     (await pool.query(`SELECT e.action FROM seva_wall_events e JOIN seva_wall_items i ON i.id = e.item_id
                         WHERE i.donation_id = $1 ORDER BY e.id`, [oldBrick])).rows.map((x: any) => x.action),
-    ['uploaded', 'replaced', 'called', 'sent_back', 'message', 'message', 'message', 'message', 'message', 'message', 'replaced', 'message', 'whatsapp_sent', 'called', 'sent']);
+    ['uploaded', 'replaced', 'called', 'sent_back', 'message', 'message', 'message', 'message', 'message', 'message', 'replaced', 'message', 'whatsapp_sent', 'sent']);
   check('every donation is still there', (await pool.query(`SELECT COUNT(*)::int AS n FROM donations`)).rows[0].n, 8);
 
   server.close();

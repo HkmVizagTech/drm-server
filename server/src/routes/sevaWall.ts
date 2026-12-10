@@ -1465,16 +1465,15 @@ router.post('/:ref/mark-sent', allow(...REVIEW), async (req, res) => {
   try {
     const item = await itemFor(String(req.params.ref));
     if (!item) return notFound(res);
-    // Records that the message went out. The brick is FINISHED only if the donor has
-    // also been reached and no call-again day is pending; otherwise it stays open
-    // with "WhatsApp sent" on it, waiting for an answered call.
+    // Records that the message went out. The brick is FINISHED unless a call-again day is pending (then it stays
+    // open with "WhatsApp sent" on it). The donor does not have to have answered a call first.
     const r = await pool.query(
       `UPDATE seva_wall_items
           SET whatsapp_sent_at = COALESCE(whatsapp_sent_at, NOW()),
               whatsapp_sent_by = COALESCE(whatsapp_sent_by, $2),
-              status  = CASE WHEN called_at IS NOT NULL AND follow_up_on IS NULL THEN 'sent' ELSE status END,
-              sent_at = CASE WHEN called_at IS NOT NULL AND follow_up_on IS NULL THEN COALESCE(whatsapp_sent_at, NOW()) ELSE sent_at END,
-              sent_by = CASE WHEN called_at IS NOT NULL AND follow_up_on IS NULL THEN COALESCE(whatsapp_sent_by, $2) ELSE sent_by END,
+              status  = CASE WHEN follow_up_on IS NULL THEN 'sent' ELSE status END,
+              sent_at = CASE WHEN follow_up_on IS NULL THEN COALESCE(whatsapp_sent_at, NOW()) ELSE sent_at END,
+              sent_by = CASE WHEN follow_up_on IS NULL THEN COALESCE(whatsapp_sent_by, $2) ELSE sent_by END,
               whatsapp_failed_at = NULL, whatsapp_failed_note = NULL,
               updated_at = NOW()
         WHERE id = $1 AND status = 'in_review'
