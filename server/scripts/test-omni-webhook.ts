@@ -28,6 +28,11 @@ async function main() {
   await send('omnio.message.failed', { whatsapp: { id: 'wamid.OMNIOUT1' }, failure_reason: 'x' });
   check('a late failed does not undo a read', (await pool.query(`SELECT status FROM wa_messages WHERE wamid='wamid.OMNIOUT1'`)).rows[0].status === 'read');
 
+  // A message another system sent from the same number: the first tick we hear of it creates the chat message.
+  await send('omnio.message.delivered', { whatsapp: { id: 'wamid.OTHERSYS1', timestamp: '1796893800' }, content: { to: `+91${phone}`, body: 'Your receipt' } });
+  const other = (await pool.query(`SELECT body, status, direction FROM wa_messages WHERE wamid='wamid.OTHERSYS1'`)).rows;
+  check('a message sent by another system through Omni appears with its wording', other.length === 1 && other[0].body === 'Your receipt' && other[0].status === 'delivered' && other[0].direction === 'outbound', other);
+
   const raw = Buffer.from('{"a":1}'); const t = Math.floor(Date.now() / 1000);
   const sig = (s: string) => `t=${t},v1=${createHmac('sha256', s).update(`${t}.`).update(raw).digest('hex')}`;
   check('a correct signature passes, a wrong one is refused', omniSignatureOk(sig('s'), raw, 's') && !omniSignatureOk(sig('x'), raw, 's'));
