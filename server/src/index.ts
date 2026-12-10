@@ -66,6 +66,7 @@ import waChatRoutes, { webhookRouter as waChatWebhook } from './routes/waChat';
 import donorCareRoutes from './routes/donorCare';
 import waBulkRoutes from './routes/waBulk';
 import { resumeBulkSends, scheduleBulkSends } from './services/waBulkSend';
+import { startOmniTicks } from './services/omniTicks';
 import { applyDonationsPageRule } from './services/donationsPageRule';
 import phoneAppRoutes from './routes/phoneApp';
 import unmatchedCallsRoutes from './routes/unmatchedCalls';
@@ -451,6 +452,7 @@ async function start(): Promise<void> {
   resumeBulkSends().catch((e) => console.error('[wa-bulk] resume failed:', (e as Error).message));
   // Scheduled bulk sends start by themselves at their time.
   scheduleBulkSends();
+  startOmniTicks();
 
   // Bind explicitly to 0.0.0.0 - Railway's proxy connects to the container over
   // its own network interface, not loopback, so binding to the default host can

@@ -2,6 +2,7 @@
 //
 //   NODE_ENV=development DATABASE_URL=...drm_test npx tsx scripts/test-birthday-greetings.ts
 
+import './_no-live-env'; // first: blank every live setting (Omni, Flaxxa, R2...) before any module reads it
 import '../src/bootTimezone';
 import pool from '../src/db/pool';
 import { runMigrations } from '../src/db/migrate';

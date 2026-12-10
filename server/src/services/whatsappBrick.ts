@@ -20,6 +20,8 @@ export interface BrickMessage {
   image: { bytes: Buffer; mime: string };
 }
 export type BrickResult = { ok: true; wamid: string | null } | { ok: false; reason: 'not_configured' | 'rejected' | 'failed'; detail?: string };
+import { omniProvider, useOmni } from './omni';
+
 export type BrickSender = (m: BrickMessage) => Promise<BrickResult>;
 
 const flaxxaSender: BrickSender = async (m) => {
@@ -59,11 +61,21 @@ const flaxxaSender: BrickSender = async (m) => {
   }
 };
 
-let sender: BrickSender = flaxxaSender;
+// On Omni the picture goes up once and the message is sent as the approved template with it as the header.
+const omniSender: BrickSender = async (m) => {
+  const template = process.env.OMNIO_BRICK_TEMPLATE || process.env.FLAXXA_BRICK_TEMPLATE;
+  if (!template) return { ok: false, reason: 'not_configured' };
+  const ext = m.image.mime === 'image/png' ? 'png' : m.image.mime === 'image/webp' ? 'webp' : 'jpg';
+  const r = await omniProvider.sendTemplateWithMedia(`91${m.devoteePhone}`, template, 'en', [m.honoree, m.donorName, m.donorPhone].map((t) => t || '-'), { bytes: m.image.bytes, mime: m.image.mime, filename: `brick.${ext}` });
+  return r.ok ? { ok: true, wamid: r.wamid ?? r.providerMsgId } : { ok: false, reason: r.reason, detail: r.detail };
+};
+const defaultSender: BrickSender = (m) => (useOmni() ? omniSender(m) : flaxxaSender(m));
+
+let sender: BrickSender = defaultSender;
 
 /** Tests swap this so no real message is ever sent. */
 export function setBrickSender(fn: BrickSender | null) {
-  sender = fn ?? flaxxaSender;
+  sender = fn ?? defaultSender;
 }
 
 export const sendBrickToDevotee: BrickSender = (m) => sender(m);

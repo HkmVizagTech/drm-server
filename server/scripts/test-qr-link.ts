@@ -8,6 +8,7 @@
 //
 //   DATABASE_URL=postgresql://localhost/drm_test npx tsx scripts/test-qr-link.ts
 
+import './_no-live-env'; // first: blank every live setting (Omni, Flaxxa, R2...) before any module reads it
 import '../src/bootTimezone';
 import express from 'express';
 import http from 'http';

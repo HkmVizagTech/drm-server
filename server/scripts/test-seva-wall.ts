@@ -4,6 +4,7 @@
  *
  *   NODE_ENV=development DATABASE_URL=...drm_test npx tsx scripts/test-seva-wall.ts
  */
+import './_no-live-env'; // first: blank every live setting (Omni, Flaxxa, R2...) before any module reads it
 import '../src/bootTimezone';
 // Reminders wait until 9am in real use; the test must not depend on the clock.
 process.env.SEVA_REMINDER_FROM_HOUR = '0';

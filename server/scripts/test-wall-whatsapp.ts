@@ -3,6 +3,7 @@
 //
 //   NODE_ENV=development DATABASE_URL=...drm_test npx tsx scripts/test-wall-whatsapp.ts
 
+import './_no-live-env'; // first: blank every live setting (Omni, Flaxxa, R2...) before any module reads it
 import '../src/bootTimezone';
 process.env.SEVA_WALL_FROM = '2026-01-01';
 import express from 'express';

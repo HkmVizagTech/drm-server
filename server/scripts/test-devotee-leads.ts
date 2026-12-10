@@ -6,6 +6,7 @@
 //
 //   NODE_ENV=development DATABASE_URL=...drm_test npx tsx scripts/test-devotee-leads.ts
 
+import './_no-live-env'; // first: blank every live setting (Omni, Flaxxa, R2...) before any module reads it
 import '../src/bootTimezone';
 import express from 'express';
 import http from 'http';

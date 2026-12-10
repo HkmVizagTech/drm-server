@@ -212,7 +212,7 @@ function headerLink(s: SendRow): { kind: 'image' | 'video' | 'document'; link: s
 
 async function sendOne(s: SendRow, file: BulkFile | null, phoneKeyValue: string, params: string[]) {
   const p = providerFor();
-  if (!p.configured()) return { ok: false as const, detail: 'WhatsApp is not set up (FLAXXA_TOKEN).' };
+  if (!p.configured()) return { ok: false as const, detail: 'WhatsApp is not set up (OMNIO_API_KEY).' };
   const link = file ? headerLink(s) : null;
   const r = link
     ? await p.sendTemplateWithLink(toWaNumber(phoneKeyValue), s.template_name, s.language, params, link)

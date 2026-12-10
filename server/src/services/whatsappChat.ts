@@ -18,6 +18,7 @@ import { createHash, randomUUID } from 'crypto';
 import pool from '../db/pool';
 import * as storage from './storage';
 import { publish } from './waEvents';
+import { omniProvider, useOmni } from './omni';
 
 /* ------------------------------------------------------------------ phones */
 
@@ -419,9 +420,11 @@ export const gupshupProvider: WaProvider = {
   messageError: async () => null,
 };
 
-/** The provider for a number: Flaxxa unless the Gupshup number is asked for. */
+/** The provider for a number: the main number (Omni, or Flaxxa as a fallback) unless the Gupshup number is asked for.
+ *  The stored channel name stays 'flaxxa' for the main number so existing chats and campaigns keep working. */
 export function providerFor(name: Channel | string = 'flaxxa'): WaProvider {
-  return name === 'gupshup' ? gupshupProvider : flaxxaProvider;
+  if (name === 'gupshup') return gupshupProvider;
+  return useOmni() ? omniProvider : flaxxaProvider;
 }
 
 let templateCache: { at: number; list: TemplateInfo[] } | null = null;

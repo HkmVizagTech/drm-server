@@ -16,6 +16,7 @@
 // It TRUNCATEs the tables it uses, so it refuses to run against a database
 // whose name does not end in _test.
 
+import './_no-live-env'; // first: blank every live setting (Omni, Flaxxa, R2...) before any module reads it
 import express from 'express';
 import crypto from 'crypto';
 import http from 'http';

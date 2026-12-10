@@ -1,5 +1,6 @@
 // The Gupshup number in the WhatsApp chat: donors' messages, ticks, what the site sent, and sending text from it.
 //   NODE_ENV=development DATABASE_URL=...drm_test npx tsx scripts/test-gupshup-chat.ts
+import './_no-live-env'; // first: blank every live setting (Omni, Flaxxa, R2...) before any module reads it
 import '../src/bootTimezone';
 process.env.WA_CHAT_WEBHOOK_SECRET = 'test-webhook-secret';
 process.env.FLAXXA_TOKEN = 'test-flaxxa';

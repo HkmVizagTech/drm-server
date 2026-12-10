@@ -1,5 +1,6 @@
 // An admin files a brick under a devotee: "Added by <devotee>" for the team, and in that devotee's own portal.
 //   NODE_ENV=development DATABASE_URL=...drm_test npx tsx scripts/test-seva-wall-devotee.ts
+import './_no-live-env'; // first: blank every live setting (Omni, Flaxxa, R2...) before any module reads it
 import '../src/bootTimezone';
 process.env.SEVA_WALL_FROM = '2026-01-01';
 import express from 'express';

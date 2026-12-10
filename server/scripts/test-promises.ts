@@ -9,6 +9,7 @@
 // HOW TO RUN IT
 //   DATABASE_URL=postgresql://localhost/drm_test npm run test:promises
 
+import './_no-live-env'; // first: blank every live setting (Omni, Flaxxa, R2...) before any module reads it
 import express from 'express';
 import http from 'http';
 import pool from '../src/db/pool';

@@ -8,6 +8,8 @@
 //
 // Settings: FLAXXA_TOKEN (required), FLAXXA_OTP_TEMPLATE (default "otp").
 
+import { useOmni, omniSendOtp } from './omni';
+
 export type OtpSender = (phone10: string, code: string) => Promise<void>;
 
 const flaxxaSender: OtpSender = async (phone10, code) => {
@@ -43,7 +45,7 @@ const consoleSender: OtpSender = async (phone10, code) => {
 };
 
 const defaultSender = (): OtpSender =>
-  !process.env.FLAXXA_TOKEN && process.env.NODE_ENV !== 'production' ? consoleSender : flaxxaSender;
+  useOmni() ? omniSendOtp : !process.env.FLAXXA_TOKEN && process.env.NODE_ENV !== 'production' ? consoleSender : flaxxaSender;
 
 let sender: OtpSender | null = null;
 

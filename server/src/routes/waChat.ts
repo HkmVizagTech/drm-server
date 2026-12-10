@@ -105,7 +105,7 @@ router.get('/contacts', async (req, res) => {
 router.get('/contacts/sync', async (_req, res) => res.json(await syncStatus()));
 // Copying all of Flaxxa's contacts takes a while; it runs in the background and reports its progress.
 router.post('/contacts/sync', authorize('admin'), async (_req, res) => {
-  if (!providerFor().configured()) return res.status(503).json({ error: 'WhatsApp is not set up on this server yet (FLAXXA_TOKEN).' });
+  if (!providerFor().configured()) return res.status(503).json({ error: 'WhatsApp is not set up on this server yet (OMNIO_API_KEY).' });
   const st = await syncStatus();
   if (st.status === 'running') return res.status(202).json({ started: false, running: true });
   void syncContacts();
