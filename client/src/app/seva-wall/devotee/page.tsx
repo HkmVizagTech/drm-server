@@ -86,8 +86,7 @@ function Thumb({ row }: { row: Mine }) {
 /** Opens the donor's WhatsApp chat with the thank-you and the picture's link already typed; the devotee presses Send. */
 function WhatsAppLink({ row }: { row: Mine }) {
   const to = digitsOf(row.phone);
-  // Sharing opens only once a caller has approved the picture.
-  if (!row.has_image || row.status !== "sent" || to.length < 10) return <span className="text-ink-faint">-</span>;
+  if (!row.has_image || to.length < 10) return <span className="text-ink-faint">-</span>;
   // A devotee sends only the thanks and the picture: no invitation to contribute, no link for it.
   const text = thanksMessage({ donor_name: row.donor_name, kind: row.kind, image_url: row.image_url, share_url: row.share_url }, false, null);
   return (
