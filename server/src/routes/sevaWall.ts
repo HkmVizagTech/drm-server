@@ -784,6 +784,26 @@ router.get('/mine', allow('devotee'), requireFeature('bricks'), async (req, res)
   }
 });
 
+// The devotee shared their brick's picture with the donor on WhatsApp. If it was still waiting for approval, it is done:
+// the donor already has it, so the callers must not send it again. Only the devotee's own brick moves.
+router.post('/mine/:ref/shared', allow('devotee'), async (req, res) => {
+  try {
+    if (!UUID_RE.test(String(req.params.ref))) return res.status(404).json({ error: 'Record not found.' });
+    const moved = await pool.query(
+      `UPDATE seva_wall_items
+          SET status = 'sent', sent_at = NOW(), sent_by = $2, reviewed_by = $2, reviewed_at = NOW(),
+              review_note = NULL, awaiting_reply_at = NULL, updated_at = NOW()
+        WHERE id = $1 AND created_by = $2 AND status = 'in_review' RETURNING id`,
+      [String(req.params.ref), req.user!.userId]
+    );
+    if (moved.rowCount) await logEvent(pool, String(req.params.ref), 'devotee_shared', req.user!.userId, 'Devotee shared the picture on WhatsApp before approval');
+    res.json({ ok: true, finished: !!moved.rowCount });
+  } catch (err) {
+    console.error('seva-wall mine shared error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not save that.' });
+  }
+});
+
 // The picture of one of a devotee's own bricks.
 router.get('/mine/:ref/image', allow('devotee'), async (req, res) => {
   try {

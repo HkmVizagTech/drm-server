@@ -84,7 +84,7 @@ function Thumb({ row }: { row: Mine }) {
 }
 
 /** Opens the donor's WhatsApp chat with the thank-you and the picture's link already typed; the devotee presses Send. */
-function WhatsAppLink({ row }: { row: Mine }) {
+function WhatsAppLink({ row, onShared }: { row: Mine; onShared: () => void }) {
   const to = digitsOf(row.phone);
   if (!row.has_image || to.length < 10) return <span className="text-ink-faint">-</span>;
   // A devotee sends only the thanks and the picture: no invitation to contribute, no link for it.
@@ -94,6 +94,10 @@ function WhatsAppLink({ row }: { row: Mine }) {
       href={`https://wa.me/${to}?text=${encodeURIComponent(text)}`}
       target="_blank"
       rel="noreferrer"
+      onClick={() => {
+        // Sharing before approval finishes the brick for the callers, so they do not send it again.
+        if (row.status === "in_review") void apiClient.post(`/api/seva-wall/mine/${row.ref}/shared`, {}).then(onShared).catch(() => undefined);
+      }}
       title={`Message ${row.donor_name ?? "the donor"} on WhatsApp`}
       aria-label={`Message ${row.donor_name ?? "the donor"} on WhatsApp`}
       className="inline-grid h-9 w-9 place-items-center rounded-control text-[#25D366] ring-1 ring-inset ring-line-soft transition-colors hover:bg-[#25D366]/10"
@@ -311,7 +315,7 @@ export default function DevoteeAddRecordPage() {
                   </Td>
                   <Td className="tabular-nums">{r.crate || <span className="text-ink-faint">-</span>}</Td>
                   <Td>
-                    <WhatsAppLink row={r} />
+                    <WhatsAppLink row={r} onShared={() => void loadMine()} />
                   </Td>
                 </tr>
               );
