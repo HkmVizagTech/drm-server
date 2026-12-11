@@ -35,7 +35,7 @@ const KIND_WORDS: Record<Kind, string> = { brick: "Brick seva", square: "Square 
 /** Where the brick stands, in the devotee's words. The picture comes only once a caller has approved it. */
 function standing(r: Mine): { label: string; tone: "neutral" | "warn" | "good" | "info" } {
   if (r.status === "sent") return { label: "Approved - picture ready", tone: "good" };
-  if (r.status === "in_review") return { label: "Printed - waiting for approval", tone: "info" };
+  if (r.status === "in_review") return { label: r.has_image ? "Picture added - waiting for approval" : "Printed - waiting for approval", tone: "info" };
   if (r.status === "needs_reprint") return { label: "Being printed again", tone: "warn" };
   return { label: "Waiting to be printed", tone: "neutral" };
 }
@@ -86,7 +86,8 @@ function Thumb({ row }: { row: Mine }) {
 /** Opens the donor's WhatsApp chat with the thank-you and the picture's link already typed; the devotee presses Send. */
 function WhatsAppLink({ row }: { row: Mine }) {
   const to = digitsOf(row.phone);
-  if (!row.has_image || to.length < 10) return <span className="text-ink-faint">-</span>;
+  // Sharing opens only once a caller has approved the picture.
+  if (!row.has_image || row.status !== "sent" || to.length < 10) return <span className="text-ink-faint">-</span>;
   // A devotee sends only the thanks and the picture: no invitation to contribute, no link for it.
   const text = thanksMessage({ donor_name: row.donor_name, kind: row.kind, image_url: row.image_url, share_url: row.share_url }, false, null);
   return (
@@ -119,6 +120,7 @@ export default function DevoteeAddRecordPage() {
   const set = (p: Partial<typeof EMPTY>) => setF((x) => ({ ...x, ...p }));
   const [mine, setMine] = useState<Mine[] | null>(null);
   const [show, setShow] = useState<"all" | "not_printed" | "waiting" | "approved">("all");
+  const [search, setSearch] = useState("");
 
   const loadMine = useCallback(async () => {
     try {
@@ -174,7 +176,16 @@ export default function DevoteeAddRecordPage() {
   const group = (r: Mine): "not_printed" | "waiting" | "approved" =>
     r.status === "sent" ? "approved" : r.status === "in_review" ? "waiting" : "not_printed";
   const count = (g: "not_printed" | "waiting" | "approved") => (mine ?? []).filter((r) => group(r) === g).length;
-  const shown_rows = (mine ?? []).filter((r) => show === "all" || group(r) === show);
+  const q = search.trim().toLowerCase();
+  const qDigits = q.replace(/\D/g, "");
+  const shown_rows = (mine ?? []).filter((r) => {
+    if (show !== "all" && group(r) !== show) return false;
+    if (!q) return true;
+    return (
+      [r.donor_name, r.honoree_name, r.receipt_number, r.crate].some((v) => (v ?? "").toLowerCase().includes(q)) ||
+      (qDigits.length > 0 && (r.phone ?? "").replace(/\D/g, "").includes(qDigits))
+    );
+  });
 
   if (user && user.role !== "devotee") {
     return <Alert tone="info">This page is for devotees adding brick records. Use the Seva wall from the menu instead.</Alert>;
@@ -231,6 +242,11 @@ export default function DevoteeAddRecordPage() {
 
       <h2 className="mb-2 mt-8 text-base font-semibold text-ink">Your records</h2>
       {mine && mine.length > 0 && (
+        <div className="mb-3 max-w-sm">
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search donor, name to print, number or receipt" aria-label="Search your records" />
+        </div>
+      )}
+      {mine && mine.length > 0 && (
         <div className="mb-3 overflow-x-auto">
           <SegmentedControl
             options={[
@@ -272,7 +288,7 @@ export default function DevoteeAddRecordPage() {
                   title={mine.length === 0 ? "No records yet" : "Nothing here"}
                   message={
                     mine.length === 0
-                      ? "The bricks you add appear here. Those not printed yet come first, and each picture appears once a caller has approved it."
+                      ? "The bricks you add appear here. Those not printed yet come first, and each picture appears once the printer adds it."
                       : "None of your bricks are in this group."
                   }
                 />

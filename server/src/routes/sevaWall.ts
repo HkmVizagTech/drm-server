@@ -755,9 +755,9 @@ router.get('/mine', allow('devotee'), requireFeature('bricks'), async (req, res)
               pic.id AS picture_id, pic.r2_key, pic.uploaded_at AS picture_at
          FROM seva_wall_items i
          LEFT JOIN LATERAL (
-           -- The picture only once a caller has approved the brick; until then it is the team's.
+           -- The printer's picture shows as soon as it is uploaded, approved or not.
            SELECT sp.id, sp.r2_key, sp.uploaded_at FROM seva_wall_pictures sp
-            WHERE sp.item_id = i.id AND sp.state = 'current' AND i.status = 'sent'
+            WHERE sp.item_id = i.id AND sp.state = 'current'
             ORDER BY sp.uploaded_at DESC LIMIT 1
          ) pic ON TRUE
         WHERE i.created_by = $1 AND i.donation_id IS NULL
@@ -791,7 +791,7 @@ router.get('/mine/:ref/image', allow('devotee'), async (req, res) => {
     const r = await pool.query(
       `SELECT sp.mime, sp.data, sp.r2_key
          FROM seva_wall_pictures sp JOIN seva_wall_items i ON i.id = sp.item_id
-        WHERE i.id = $1 AND i.created_by = $2 AND sp.state = 'current' AND i.status = 'sent'
+        WHERE i.id = $1 AND i.created_by = $2 AND sp.state = 'current'
         ORDER BY sp.uploaded_at DESC LIMIT 1`,
       [String(req.params.ref), req.user!.userId]
     );
