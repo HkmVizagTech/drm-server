@@ -40,7 +40,7 @@ async function devoteeByCode(code: string): Promise<{ id?: string; error?: strin
   return { id: String(r.rows[0].id) };
 }
 
-type Result = { index: number; status: 'added' | 'duplicate' | 'error'; ref?: string; error?: string };
+type Result = { index: number; status: 'added' | 'duplicate' | 'error'; ref?: string; error?: string; note?: string };
 
 async function fileOne(raw: Record<string, unknown>, index: number): Promise<Result> {
   const code = String(raw.devotee_code ?? '').trim();
@@ -67,7 +67,7 @@ async function fileOne(raw: Record<string, unknown>, index: number): Promise<Res
     const why = await duplicateOf(conn, cleaned.record, { againstDonations: false });
     if (why) {
       await conn.query('ROLLBACK');
-      return { index, status: 'duplicate', error: why };
+      return { index, status: 'duplicate', note: `ignored: ${why}` };
     }
     const ref = await insertRecord(conn, cleaned.record, owner.userId);
     await logEvent(conn, ref, 'dcc_added', undefined, `Filed by DCC for devotee code ${code}`);
@@ -75,7 +75,7 @@ async function fileOne(raw: Record<string, unknown>, index: number): Promise<Res
     return { index, status: 'added', ref };
   } catch (err) {
     await conn.query('ROLLBACK').catch(() => undefined);
-    if ((err as { code?: string }).code === '23505') return { index, status: 'duplicate', error: 'that receipt number is already on the wall' };
+    if ((err as { code?: string }).code === '23505') return { index, status: 'duplicate', note: 'ignored: that receipt number is already on the wall' };
     console.error('dcc bricks error:', (err as Error).message);
     return { index, status: 'error', error: 'could not save this record' };
   } finally {
