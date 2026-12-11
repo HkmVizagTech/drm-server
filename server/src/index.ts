@@ -34,6 +34,7 @@ import callerMonitorRoutes from './routes/callerMonitor';
 import donationsRoutes from './routes/donations';
 import sevaRoutes from './routes/seva';
 import sevaWallRoutes from './routes/sevaWall';
+import dccBrickRoutes from './routes/dccBricks';
 import sevaWallPublic from './routes/sevaWallPublic';
 import sevaCatalogRoutes from './routes/sevaCatalog';
 import { seedSevaCatalog } from './services/sevaCatalog';
@@ -264,6 +265,8 @@ app.use('/api/profiles', denyRole('caller'), profilesRoutes);
 app.use('/api/donations', readOnlyFor('caller'), donationsRoutes);
 app.use('/api/seva', denyRole('caller'), sevaRoutes);
 // Roles are decided inside the router: callers review, printers upload, admins manage.
+// DCC's backend files brick records here with its own key (no DRM login); declared before the signed-in wall routes.
+app.use('/api/integrations/dcc/bricks', dccBrickRoutes);
 app.use('/api/seva-wall', sevaWallRoutes);
 // The seva list receipts are raised against; everyone who raises a receipt reads it, an admin edits it.
 app.use('/api/seva-catalog', sevaCatalogRoutes);

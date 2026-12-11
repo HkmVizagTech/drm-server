@@ -495,7 +495,7 @@ router.get('/', allow(...LOOK), async (req, res) => {
 // is given and already belongs to a donation in DRM, the record is refused so one
 // gift cannot be on the wall twice. One record by hand, or many from a sheet.
 
-interface NewRecord {
+export interface NewRecord {
   donor_name: string;
   honoree_name: string;
   phone: string;
@@ -556,7 +556,7 @@ function dateOf(text: string): string | null {
 }
 
 /** Clean one record's raw values, or say what is wrong with it. */
-function cleanRecord(raw: Partial<Record<keyof NewRecord, unknown>>): { record?: NewRecord; error?: string } {
+export function cleanRecord(raw: Partial<Record<keyof NewRecord, unknown>>): { record?: NewRecord; error?: string } {
   const problems: string[] = [];
   const donor = String(raw.donor_name ?? '').trim();
   const phone = String(raw.phone ?? '').replace(/\D/g, '').slice(-10);
@@ -586,7 +586,7 @@ function cleanRecord(raw: Partial<Record<keyof NewRecord, unknown>>): { record?:
 type Db = { query: (sql: string, values?: unknown[]) => Promise<{ rowCount: number | null; rows: any[] }> };
 
 /** Why this record should not be added again, or null if it is new. */
-async function duplicateOf(q: Db, r: NewRecord, opts: { againstDonations: boolean }): Promise<string | null> {
+export async function duplicateOf(q: Db, r: NewRecord, opts: { againstDonations: boolean }): Promise<string | null> {
   if (r.receipt_number) {
     const hit = await q.query(
       `SELECT 1 FROM donations WHERE lower(btrim(receipt_number)) = lower($1)
@@ -620,7 +620,7 @@ async function duplicateOf(q: Db, r: NewRecord, opts: { againstDonations: boolea
     their own portal, which lists the bricks whose created_by is their account). A devotee who has not signed in yet
     has no account: it is made here, exactly as the first WhatsApp sign-in would make it, and that sign-in reuses it.
     Null when none was chosen; an error text when the choice is not a devotee on the active list. */
-async function devoteeAccount(devoteeId: unknown): Promise<{ userId: string | null; error?: string }> {
+export async function devoteeAccount(devoteeId: unknown): Promise<{ userId: string | null; error?: string }> {
   const id = String(devoteeId ?? '').trim();
   if (!id) return { userId: null };
   if (!UUID_RE.test(id)) return { userId: null, error: 'Choose a devotee from the list.' };
@@ -638,7 +638,7 @@ async function devoteeAccount(devoteeId: unknown): Promise<{ userId: string | nu
   return { userId };
 }
 
-async function insertRecord(q: Db, r: NewRecord, userId: string | null) {
+export async function insertRecord(q: Db, r: NewRecord, userId: string | null) {
   const res = await q.query(
     `INSERT INTO seva_wall_items
        (donor_name, honoree_name, phone, amount, receipt_number, kind, donated_on, priority, created_by)
@@ -973,7 +973,7 @@ async function itemFor(ref: string): Promise<Item | null> {
 }
 
 /** Write down a step in a brick's life. Never fatal: the step itself already happened. */
-async function logEvent(
+export async function logEvent(
   q: { query: (sql: string, values: unknown[]) => Promise<unknown> },
   itemId: string,
   action: string,
