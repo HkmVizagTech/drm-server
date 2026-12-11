@@ -18,15 +18,38 @@ const plus = (to: string) => `+${to.replace(/\D/g, '')}`;
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+// Omni allows 120 calls a minute per key. Calls are paced inside this process: sending keeps up to 110 a minute,
+// delivery-status polling (low priority) only the first 50, so a big send is never starved by the tick poller.
+// A 429 waits for Retry-After and tries again rather than failing the message.
+const stamps: number[] = [];
+async function acquire(low: boolean): Promise<void> {
+  const limit = low ? 50 : 110;
+  for (;;) {
+    const now = Date.now();
+    while (stamps.length && now - stamps[0] > 60_000) stamps.shift();
+    if (stamps.length < limit) { stamps.push(now); return; }
+    await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(100, 60_000 - (now - stamps[0])))));
+  }
+}
+
 async function call(method: 'GET' | 'POST', path: string, body?: unknown, timeout = 20000): Promise<{ status: number; body: Json }> {
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
-  const res = await fetch(`${base()}${path}`, {
-    method,
-    headers: { ...auth(), Accept: 'application/json', ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? (isForm ? (body as FormData) : JSON.stringify(body)) : undefined,
-    signal: AbortSignal.timeout(timeout),
-  });
-  return { status: res.status, body: (await res.json().catch(() => ({}))) as Json };
+  const low = method === 'GET' && path.startsWith('/messages/');
+  for (let attempt = 0; ; attempt++) {
+    await acquire(low);
+    const res = await fetch(`${base()}${path}`, {
+      method,
+      headers: { ...auth(), Accept: 'application/json', ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? (isForm ? (body as FormData) : JSON.stringify(body)) : undefined,
+      signal: AbortSignal.timeout(timeout),
+    });
+    if (res.status === 429 && attempt < 4) {
+      const wait = Math.min(30, Math.max(1, Number(res.headers.get('retry-after')) || 5));
+      await new Promise((r) => setTimeout(r, wait * 1000));
+      continue;
+    }
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as Json };
+  }
 }
 
 function errorText(status: number, b: Json): string {
@@ -76,8 +99,34 @@ async function upload(file: { bytes: Buffer; mime: string; filename: string }): 
 interface OmniTemplate { slug: string; display_name: string; locale: string; variables: string[]; body: string; header: 'IMAGE' | 'VIDEO' | 'DOCUMENT' | null }
 let tplCache: { at: number; list: OmniTemplate[] } | null = null;
 
-async function loadTemplates(force = false): Promise<OmniTemplate[]> {
-  if (!force && tplCache && Date.now() - tplCache.at < 10 * 60 * 1000) return tplCache.list;
+let tplLoading: Promise<OmniTemplate[]> | null = null;
+let slugCache: { at: number; rows: { slug: string; display_name: string }[] } | null = null;
+let slugLoading: Promise<{ slug: string; display_name: string }[]> | null = null;
+
+/** Just the slugs and names (one call), for turning a stored template name into its slug. Concurrent senders share one load. */
+async function loadSlugs(): Promise<{ slug: string; display_name: string }[]> {
+  if (slugCache && Date.now() - slugCache.at < 10 * 60 * 1000) return slugCache.rows;
+  if (tplCache && Date.now() - tplCache.at < 10 * 60 * 1000) return tplCache.list;
+  if (!slugLoading) {
+    slugLoading = (async () => {
+      const r = await call('GET', '/templates?limit=500', undefined, 30000);
+      const rows = (Array.isArray(r.body?.data) ? r.body.data : []).map((t: Json) => ({ slug: String(t.slug), display_name: String(t.display_name ?? t.slug) }));
+      if (!rows.length) throw new Error('no templates');
+      slugCache = { at: Date.now(), rows };
+      return rows;
+    })().finally(() => { slugLoading = null; });
+  }
+  return slugLoading;
+}
+
+/** Templates with their wording. Concurrent callers share one load (it is over a hundred calls). */
+function loadTemplates(force = false): Promise<OmniTemplate[]> {
+  if (!force && tplCache && Date.now() - tplCache.at < 10 * 60 * 1000) return Promise.resolve(tplCache.list);
+  if (!tplLoading) tplLoading = loadTemplatesNow().finally(() => { tplLoading = null; });
+  return tplLoading;
+}
+
+async function loadTemplatesNow(): Promise<OmniTemplate[]> {
   const r = await call('GET', '/templates?limit=500', undefined, 30000);
   const rows: Json[] = Array.isArray(r.body?.data) ? r.body.data : [];
   const live = rows.filter((t) => t.status === 'active' && (t.channels ?? ['whatsapp']).includes('whatsapp'));
@@ -107,7 +156,7 @@ async function loadTemplates(force = false): Promise<OmniTemplate[]> {
 export async function resolveSlug(name: string): Promise<string> {
   const want = name.trim();
   try {
-    const list = await loadTemplates();
+    const list = await loadSlugs();
     const hit = list.find((t) => t.slug === want) ?? list.find((t) => t.display_name === want) ?? list.find((t) => t.slug === want.replace(/_/g, '.'));
     if (hit) return hit.slug;
   } catch { /* fall through */ }
