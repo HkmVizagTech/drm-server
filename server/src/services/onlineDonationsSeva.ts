@@ -25,6 +25,7 @@ export const ONLINE_SEVAS = [
   { subCategoryId: 116, name: 'Gau Seva OL', code: 'GSOL' },
   { subCategoryId: 117, name: 'Square Feet Seva OL', code: 'SFOL' },
   { subCategoryId: 119, name: 'Mandir Nirman Seva OL', code: 'MNOL' },
+  { subCategoryId: 128, name: 'Brick Seva OL', code: 'BSOL' },
 ] as const;
 
 export interface OnlineDonationsResult {

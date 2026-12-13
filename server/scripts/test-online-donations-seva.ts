@@ -54,6 +54,7 @@ const WANT = [
   { subCategoryId: 116, subCategory: 'Gau Seva OL', code: 'GSOL' },
   { subCategoryId: 117, subCategory: 'Square Feet Seva OL', code: 'SFOL' },
   { subCategoryId: 119, subCategory: 'Mandir Nirman Seva OL', code: 'MNOL' },
+  { subCategoryId: 128, subCategory: 'Brick Seva OL', code: 'BSOL' },
 ];
 const snapshot = async () =>
   (await pool.query(`SELECT * FROM seva_catalog ORDER BY account_type, sub_category_id, COALESCE(sub_code_id, 0)`)).rows;
