@@ -91,13 +91,13 @@ async function main() {
   console.log('\n--- a dry run writes nothing ---');
   const snap0 = await snapshot();
   const dry = await applyOnlineDonations(pool, { apply: false });
-  check('it reports four updates', [dry.updated.length, dry.inserted.length, dry.applied], [4, 0, false]);
+  check('it reports four updates and one addition (Brick Seva OL)', [dry.updated.length, dry.inserted.length, dry.applied], [4, 1, false]);
   check('the catalog is untouched', await snapshot(), snap0);
 
   console.log('\n--- applying ---');
   const r1 = await applyOnlineDonations(pool);
-  check('four rows corrected, none added, no problems', [r1.updated.length, r1.inserted.length, r1.problems], [4, 0, []]);
-  check('category 24 "Online Donations" lists exactly the four, with their ids, names and codes', await category24(), WANT_LISTED);
+  check('four rows corrected and Brick Seva OL added, no problems', [r1.updated.length, r1.inserted.length, r1.problems], [4, 1, []]);
+  check('category 24 "Online Donations" lists exactly the five, with their ids, names and codes', await category24(), WANT_LISTED);
   check('no category called "Mandir Nirman Seva OL" is left', (await getList()).sevas.filter((s: any) => s.category === 'Mandir Nirman Seva OL').length, 0);
   check('the same rows (same ids) were updated, nothing deleted',
     (await pool.query(`SELECT id, sub_category_id FROM seva_catalog WHERE sub_category_id IN (115,116,117,119) AND account_type = 'HKMI' ORDER BY sub_category_id`)).rows, idsBefore);
@@ -108,13 +108,13 @@ async function main() {
   console.log('\n--- running it again changes nothing ---');
   const snap1 = await snapshot();
   const r2 = await applyOnlineDonations(pool);
-  check('nothing updated or added', [r2.updated.length, r2.inserted.length, r2.unchanged.length, r2.problems], [0, 0, 4, []]);
+  check('nothing updated or added', [r2.updated.length, r2.inserted.length, r2.unchanged.length, r2.problems], [0, 0, 5, []]);
   check('every row is byte-for-byte the same, updated_at included', await snapshot(), snap1);
-  check('category 24 is still the same four', await category24(), WANT_LISTED);
+  check('category 24 is still the same five', await category24(), WANT_LISTED);
 
   console.log('\n--- what DCC gets for each (HKM site, account 4) ---');
   const expected = [
-    [115, 'ANOL'], [116, 'GSOL'], [117, 'SFOL'], [119, 'MNOL'],
+    [115, 'ANOL'], [116, 'GSOL'], [117, 'SFOL'], [119, 'MNOL'], [128, 'BSOL'],
   ] as const;
   for (const [id, code] of expected) {
     const row = (await pool.query(`SELECT id FROM seva_catalog WHERE sub_category_id = $1 AND account_type = 'HKMI'`, [id])).rows[0].id;
@@ -127,8 +127,8 @@ async function main() {
   console.log('\n--- nothing there yet: the four are added ---');
   await pool.query(`DELETE FROM seva_catalog WHERE sub_category_id IN (115,116,117,119) AND account_type = 'HKMI'`);
   const r3 = await applyOnlineDonations(pool);
-  check('four added', [r3.inserted.length, r3.updated.length, r3.problems], [4, 0, []]);
-  check('category 24 lists the four', await category24(), WANT_LISTED);
+  check('five added', [r3.inserted.length, r3.updated.length, r3.problems], [5, 0, []]);
+  check('category 24 lists the five', await category24(), WANT_LISTED);
   const snap3 = await snapshot();
   await applyOnlineDonations(pool);
   check('and again changes nothing', await snapshot(), snap3);
