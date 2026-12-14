@@ -149,6 +149,168 @@ router.get('/people/by-location', async (req, res) => {
   }
 });
 
+/* ------------------------------------------------- collections and donor insight */
+
+// Dates are the temple's own (India) days. `from`/`to` are YYYY-MM-DD, both days included; the default is the last 30 days.
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const istToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+function rangeOf(req: { query: Record<string, unknown> }): { from: string; to: string; days: number; prevFrom: string; prevTo: string } {
+  const today = istToday();
+  let to = DAY.test(String(req.query.to ?? '')) ? String(req.query.to) : today;
+  if (to > today) to = today;
+  let from = DAY.test(String(req.query.from ?? '')) ? String(req.query.from) : iso(new Date(Date.parse(to) - 29 * 86_400_000));
+  if (from > to) from = to;
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+  const prevTo = iso(new Date(Date.parse(from) - 86_400_000));
+  const prevFrom = iso(new Date(Date.parse(from) - days * 86_400_000));
+  return { from, to, days, prevFrom, prevTo };
+}
+// The donation's time falls on a day in [a, b] (India time).
+const IN_RANGE = (a: string, b: string, col = 'd.created_at') =>
+  `${col} >= (${a}::date)::timestamp AT TIME ZONE 'Asia/Kolkata' AND ${col} < ((${b}::date) + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'`;
+const CAMPAIGN = `COALESCE(NULLIF(BTRIM(d.utm_campaign), ''), NULLIF(BTRIM(d.campaign), ''), 'No campaign')`;
+
+// Money in a period against the period before it, over time and by seva, site, mode and campaign.
+router.get('/collections', async (req, res) => {
+  try {
+    const r = rangeOf(req);
+    const grain = r.days > 92 ? 'month' : 'day';
+    const win = IN_RANGE('$1', '$2');
+    const one = (by: string) =>
+      pool.query(
+        `SELECT ${by} AS label, COALESCE(SUM(d.amount), 0)::float8 AS total, COUNT(*)::int AS count, COUNT(DISTINCT d.person_id)::int AS donors
+           FROM live_donations d WHERE ${win} GROUP BY 1 ORDER BY 2 DESC LIMIT 40`,
+        [r.from, r.to]
+      );
+    const sum = (a: string, b: string) =>
+      pool.query(
+        `SELECT COALESCE(SUM(d.amount), 0)::float8 AS total, COUNT(*)::int AS count, COUNT(DISTINCT d.person_id)::int AS donors
+           FROM live_donations d WHERE ${IN_RANGE('$1', '$2')}`,
+        [a, b]
+      );
+    const [now, prev, series, purpose, site, mode, campaign, kind] = await Promise.all([
+      sum(r.from, r.to),
+      sum(r.prevFrom, r.prevTo),
+      pool.query(
+        `SELECT date_trunc('${grain}', d.created_at AT TIME ZONE 'Asia/Kolkata')::date AS label, COALESCE(SUM(d.amount), 0)::float8 AS total, COUNT(*)::int AS count
+           FROM live_donations d WHERE ${win} GROUP BY 1 ORDER BY 1`,
+        [r.from, r.to]
+      ),
+      one(displayPurposeSql('d.purpose', 'd.source_page')),
+      one(`COALESCE(NULLIF(BTRIM(d.source_site), ''), 'Other')`),
+      one(`COALESCE(NULLIF(BTRIM(d.payment_mode), ''), 'Other')`),
+      one(CAMPAIGN),
+      one(`COALESCE(NULLIF(BTRIM(d.type), ''), 'one-time')`),
+    ]);
+    res.json({
+      range: r,
+      grain,
+      now: now.rows[0],
+      prev: prev.rows[0],
+      series: series.rows,
+      byPurpose: purpose.rows,
+      bySite: site.rows,
+      byMode: mode.rows,
+      byCampaign: campaign.rows,
+      byType: kind.rows,
+    });
+  } catch (err) {
+    console.error('reports collections error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not load the collections.' });
+  }
+});
+
+// Donors in a period: new (first ever gift falls in it) against returning, how gifts are sized, and how many have gone quiet.
+router.get('/donors/insights', async (req, res) => {
+  try {
+    const r = rangeOf(req);
+    const win = IN_RANGE('$1', '$2');
+    const [people, bands, quiet] = await Promise.all([
+      pool.query(
+        `WITH f AS (SELECT person_id, MIN(created_at) AS first_at FROM live_donations GROUP BY 1),
+              g AS (SELECT DISTINCT d.person_id FROM live_donations d WHERE ${win})
+         SELECT COUNT(*)::int AS donors,
+                COUNT(*) FILTER (WHERE ${IN_RANGE('$1', '$2', 'f.first_at')})::int AS new_donors
+           FROM g JOIN f ON f.person_id = g.person_id`,
+        [r.from, r.to]
+      ),
+      pool.query(
+        `SELECT CASE WHEN d.amount < 500 THEN '1. Under Rs 500'
+                     WHEN d.amount < 1500 THEN '2. Rs 500 - 1,499'
+                     WHEN d.amount < 5000 THEN '3. Rs 1,500 - 4,999'
+                     WHEN d.amount < 10000 THEN '4. Rs 5,000 - 9,999'
+                     WHEN d.amount < 25000 THEN '5. Rs 10,000 - 24,999'
+                     ELSE '6. Rs 25,000 and above' END AS label,
+                COUNT(*)::int AS count, COALESCE(SUM(d.amount), 0)::float8 AS total
+           FROM live_donations d WHERE ${win} GROUP BY 1 ORDER BY 1`,
+        [r.from, r.to]
+      ),
+      pool.query(
+        `WITH x AS (SELECT person_id, MAX(created_at) AS last_at, COUNT(*) AS n FROM live_donations GROUP BY 1)
+         SELECT COUNT(*)::int AS donors,
+                COUNT(*) FILTER (WHERE n >= 2)::int AS repeat_donors,
+                COUNT(*) FILTER (WHERE last_at < NOW() - INTERVAL '3 months')::int AS quiet_3m,
+                COUNT(*) FILTER (WHERE last_at < NOW() - INTERVAL '6 months')::int AS quiet_6m,
+                COUNT(*) FILTER (WHERE last_at < NOW() - INTERVAL '12 months')::int AS quiet_12m
+           FROM x`
+      ),
+    ]);
+    const p = people.rows[0];
+    res.json({
+      range: r,
+      donors: p.donors,
+      new_donors: p.new_donors,
+      returning_donors: p.donors - p.new_donors,
+      bands: bands.rows.map((b) => ({ ...b, label: String(b.label).replace(/^\d\.\s*/, '') })),
+      all_time: quiet.rows[0],
+    });
+  } catch (err) {
+    console.error('reports donors/insights error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not load the donor report.' });
+  }
+});
+
+const DONOR_ROW = `p.id, p.name, p.phone, ${CITY} AS city, ${STATE} AS state, x.gifts, x.total::float8 AS total, x.first_at, x.last_at, x.last_amount::float8 AS last_amount`;
+const DONOR_FROM = `FROM live_people p
+   JOIN (SELECT d.person_id, COUNT(*)::int AS gifts, SUM(d.amount) AS total, MIN(d.created_at) AS first_at, MAX(d.created_at) AS last_at,
+                (ARRAY_AGG(d.amount ORDER BY d.created_at DESC))[1] AS last_amount
+           FROM live_donations d GROUP BY d.person_id) x ON x.person_id = p.id`;
+
+// Donors who gave before but not in the last N months, biggest givers first: who to call or message.
+router.get('/donors/quiet', async (req, res) => {
+  try {
+    const months = [3, 6, 12, 24].includes(Number(req.query.months)) ? Number(req.query.months) : 6;
+    const rows = await pool.query(
+      `SELECT ${DONOR_ROW} ${DONOR_FROM}
+        WHERE x.last_at < NOW() - make_interval(months => $1::int)
+        ORDER BY x.total DESC, p.name LIMIT 500`,
+      [months]
+    );
+    res.json({ months, donors: rows.rows, capped: rows.rows.length === 500 });
+  } catch (err) {
+    console.error('reports donors/quiet error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not load the donors.' });
+  }
+});
+
+// Donors whose first ever gift is in the period: the ones to thank and welcome.
+router.get('/donors/new', async (req, res) => {
+  try {
+    const r = rangeOf(req);
+    const rows = await pool.query(
+      `SELECT ${DONOR_ROW} ${DONOR_FROM}
+        WHERE ${IN_RANGE('$1', '$2', 'x.first_at')}
+        ORDER BY x.first_at DESC LIMIT 500`,
+      [r.from, r.to]
+    );
+    res.json({ range: r, donors: rows.rows, capped: rows.rows.length === 500 });
+  } catch (err) {
+    console.error('reports donors/new error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not load the donors.' });
+  }
+});
+
 // Seva booking stats
 router.get('/seva/summary', async (_req, res) => {
   const result = await pool.query(`
