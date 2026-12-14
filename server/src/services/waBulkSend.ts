@@ -52,6 +52,8 @@ export interface BulkSummary {
   status: 'ready' | 'scheduled' | 'sending' | 'paused' | 'done' | 'cancelled';
   /** When a scheduled send goes out by itself. */
   scheduled_at: string | null;
+  /** Nothing goes out after this time. */
+  ends_at: string | null;
   note: string | null;
   created_at: string;
   created_by_name: string | null;
@@ -70,7 +72,7 @@ export function fillBody(body: string | null, params: string[]): string {
 
 const SUMMARY = `
   SELECT s.id, s.campaign_id, s.name, s.template_name, s.language, s.template_body, s.header_kind,
-         (s.media_key IS NOT NULL) AS has_media, s.status, s.scheduled_at, s.note, s.created_at, u.name AS created_by_name,
+         (s.media_key IS NOT NULL) AS has_media, s.status, s.scheduled_at, s.ends_at, s.note, s.created_at, u.name AS created_by_name,
          s.started_at, s.finished_at,
          COUNT(r.id)::int AS total,
          COUNT(r.id) FILTER (WHERE r.status = 'pending')::int AS pending,
@@ -251,12 +253,32 @@ const running = new Set<string>();
 export async function startBulkSend(id: string): Promise<boolean> {
   const r = await pool.query(
     `UPDATE wa_bulk_sends SET status = 'sending', note = NULL, started_at = COALESCE(started_at, NOW())
-      WHERE id = $1 AND status IN ('ready', 'paused') RETURNING id`,
+      WHERE id = $1 AND status IN ('ready', 'paused') AND (ends_at IS NULL OR ends_at > NOW()) RETURNING id`,
     [id]
   );
   if (!r.rowCount) return false;
   void runBulkSend(id);
   return true;
+}
+
+/** Set (or clear, with null) the time after which nothing more goes out. Must be in the future. */
+export async function setBulkEnd(id: string, at: Date | null): Promise<boolean> {
+  if (at && (isNaN(at.getTime()) || at.getTime() <= Date.now())) throw new BulkError('Pick an end time that is still to come.');
+  return !!(await pool.query(
+    `UPDATE wa_bulk_sends SET ends_at = $2 WHERE id = $1 AND status IN ('ready', 'scheduled', 'sending', 'paused') RETURNING id`,
+    [id, at]
+  )).rowCount;
+}
+
+/** Close every send whose end time has passed: what is still pending is not sent, ever. */
+export async function closeEndedSends(): Promise<void> {
+  const r = await pool.query(
+    `UPDATE wa_bulk_sends s SET status = 'done', finished_at = NOW(),
+            note = 'Stopped at the end time you set (' || to_char(s.ends_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon HH12:MI AM') || '). '
+                   || (SELECT COUNT(*) FROM wa_bulk_recipients r WHERE r.send_id = s.id AND r.status = 'pending') || ' people were not sent to.'
+      WHERE s.status IN ('ready', 'scheduled', 'sending', 'paused') AND s.ends_at IS NOT NULL AND s.ends_at <= NOW() RETURNING s.id`
+  );
+  if (r.rowCount) console.log(`[wa-bulk] ${r.rowCount} send(s) closed at their end time`);
 }
 
 /** Set a ready send to go out by itself at `at`. It must be in the future, and within 30 days. */
@@ -285,6 +307,7 @@ const LATE_MS = 2 * 3_600_000;
 
 /** Start every scheduled send that is due. Safe to run from several servers: the UPDATE hands each send to one. */
 export async function runDueSchedules(): Promise<void> {
+  await closeEndedSends();
   const held = await pool.query(
     `UPDATE wa_bulk_sends SET status = 'ready', note = 'It was scheduled for ' || to_char(scheduled_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon HH12:MI AM') || ' but the server was not running then, so it was not sent. Send it now, or schedule a new time.', scheduled_at = NULL
       WHERE status = 'scheduled' AND scheduled_at < NOW() - ($1 || ' milliseconds')::interval RETURNING id`,
@@ -361,8 +384,8 @@ async function runBulkSend(id: string): Promise<void> {
       return flushing;
     };
     const refill = async () => {
-      const st = (await pool.query(`SELECT status FROM wa_bulk_sends WHERE id = $1`, [id])).rows[0]?.status;
-      if (st !== 'sending') { stop = true; return; }
+      const cur = (await pool.query(`SELECT status, (ends_at IS NOT NULL AND ends_at <= NOW()) AS ended FROM wa_bulk_sends WHERE id = $1`, [id])).rows[0];
+      if (cur?.status !== 'sending' || cur?.ended) { stop = true; return; }
       const rows = (await pool.query(
         `SELECT id, phone, name, params FROM wa_bulk_recipients
           WHERE send_id = $1 AND status = 'pending' AND NOT (id::text = ANY($2::text[]))
@@ -411,6 +434,7 @@ async function runBulkSend(id: string): Promise<void> {
       );
       return;
     }
+    await closeEndedSends();
     const left = (await pool.query(`SELECT COUNT(*)::int AS n FROM wa_bulk_recipients WHERE send_id = $1 AND status = 'pending'`, [id])).rows[0].n;
     if (!left) await pool.query(`UPDATE wa_bulk_sends SET status = 'done', finished_at = NOW() WHERE id = $1 AND status = 'sending'`, [id]);
   } catch (e) {

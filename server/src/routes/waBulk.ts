@@ -8,6 +8,7 @@
 //   POST /:id/test             { phones: [...] } send it to up to 5 of the office's own numbers first
 //   POST /:id/start            send to the whole list (also resumes a paused send)
 //   POST /:id/schedule         { at } (ISO time) send to the whole list by itself at that time
+//   POST /:id/end-time         { at } nothing goes out after this time (omit/null to clear)
 //   POST /:id/unschedule       back to ready
 //   POST /:id/pause | /cancel
 //   GET  /:id/failed.csv       the numbers that failed
@@ -25,6 +26,7 @@ import {
   listBulkSends,
   pauseBulkSend,
   scheduleBulkSend,
+  setBulkEnd,
   startBulkSend,
   unscheduleBulkSend,
   testBulkSend,
@@ -105,6 +107,17 @@ router.post('/:id/test', async (req, res) => {
     res.json({ results: await testBulkSend(req.params.id, phones, req.user?.userId ?? null) });
   } catch (e) {
     fail(res, e, 'test');
+  }
+});
+
+router.post('/:id/end-time', async (req, res) => {
+  try {
+    if (!UUID.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
+    const raw = req.body?.at;
+    if (!(await setBulkEnd(req.params.id, raw ? new Date(String(raw)) : null))) return res.status(409).json({ error: 'This send has already finished.' });
+    res.json(await getBulkSend(req.params.id));
+  } catch (e) {
+    fail(res, e, 'end-time');
   }
 });
 

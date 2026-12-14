@@ -19,7 +19,7 @@ interface Template { name: string; language: string; body: string; paramCount: n
 interface Sheet { name: string; headers: string[]; rows: string[][] }
 interface Send {
   id: string; campaign_id: string; name: string; template_name: string; language: string; template_body: string | null;
-  header_kind: string | null; status: "ready" | "scheduled" | "sending" | "paused" | "done" | "cancelled"; scheduled_at: string | null; note: string | null;
+  header_kind: string | null; status: "ready" | "scheduled" | "sending" | "paused" | "done" | "cancelled"; scheduled_at: string | null; ends_at?: string | null; note: string | null;
   created_at: string; created_by_name: string | null; started_at: string | null; finished_at: string | null;
   total: number; pending: number; sent: number; failed: number; errors?: { error: string; n: number }[];
 }
@@ -73,6 +73,20 @@ function SendRow({ s, onChange }: { s: Send; onChange: () => void }) {
     d.setUTCDate(d.getUTCDate() + 1);
     return `${d.toISOString().slice(0, 10)}T06:00`;
   });
+  const [endAt, setEndAt] = useState("");
+  const saveEnd = async (clear = false) => {
+    setBusy("end");
+    try {
+      await apiClient.post(`/api/wa-bulk/${s.id}/end-time`, { at: clear ? null : `${endAt}:00+05:30` });
+      toast.success(clear ? "End time removed" : "End time saved", clear ? "" : "Nothing will go out after that time.");
+      if (clear) setEndAt("");
+      onChange();
+    } catch (e) {
+      toast.error("Could not save the end time", e instanceof Error ? e.message : "");
+    } finally {
+      setBusy("");
+    }
+  };
   const schedule = async () => {
     setBusy("schedule");
     try {
@@ -161,6 +175,16 @@ function SendRow({ s, onChange }: { s: Send; onChange: () => void }) {
             </div>
           </div>
           <div className="rounded-lg border border-line-soft p-3 md:col-span-2">
+            <p className="text-sm font-medium text-ink">Stop sending after (optional)</p>
+            <p className="mt-1 text-xs text-ink-muted">India time. Use this for an invitation or reminder: once the event starts, no one is sent it, even if the list is not finished.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Input type="datetime-local" value={endAt} onChange={(e) => setEndAt(e.target.value)} className="max-w-60" />
+              <Button variant="secondary" loading={busy === "end"} disabled={!endAt} onClick={() => saveEnd()}>Save end time</Button>
+              {s.ends_at && <Button variant="ghost" onClick={() => saveEnd(true)}>Remove</Button>}
+            </div>
+            {s.ends_at && <p className="mt-1 text-xs text-ink">Nothing goes out after <b>{dateTime(s.ends_at)}</b>.</p>}
+          </div>
+          <div className="rounded-lg border border-line-soft p-3 md:col-span-2">
             <p className="text-sm font-medium text-ink">Or send to everyone now</p>
             <p className="mt-1 text-xs text-ink-muted">{number(s.total)} people. It keeps going if you close this page.</p>
             <Button className="mt-2" onClick={() => setConfirm(true)}>Send to {number(s.total)} people</Button>
@@ -172,7 +196,10 @@ function SendRow({ s, onChange }: { s: Send; onChange: () => void }) {
           2 hours past that time, it is held instead of sent late.
         </Alert>
       ) : (
-        <div className="mt-3"><Progress s={s} /></div>
+        <div className="mt-3">
+          {s.ends_at && ["sending", "paused"].includes(s.status) && <p className="mb-2 text-xs text-ink-muted">Stops by itself at {dateTime(s.ends_at)}; anyone not reached by then is not sent to.</p>}
+          <Progress s={s} />
+        </div>
       )}
       {detail?.errors && detail.errors.length > 0 && (
         <div className="mt-3 text-xs text-ink-muted">

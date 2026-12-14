@@ -175,6 +175,19 @@ async function main() {
   r = await call('GET', `/api/wa-bulk/${late}`, undefined, admin);
   check('one that is hours late is held, not sent', r.body.status === 'ready' && r.body.sent === 0 && /not running/.test(r.body.note ?? ''), r.body);
 
+  console.log('\n--- end time ---');
+  const en = (await call('POST', '/api/wa-bulk', { name: 'Ends', template: 'invite', language: 'en', recipients: Array.from({ length: 4 }, (_, i) => ({ phone: `95100000${String(i).padStart(2, '0')}`, params: ['x', '5th'] })), file: pic }, admin)).body.id;
+  r = await call('POST', `/api/wa-bulk/${en}/end-time`, { at: new Date(Date.now() - 60000).toISOString() }, admin);
+  check('an end time in the past is refused', r.status === 400, r.body);
+  r = await call('POST', `/api/wa-bulk/${en}/end-time`, { at: new Date(Date.now() + 3600_000).toISOString() }, admin);
+  check('a future end time is saved', r.status === 200 && !!r.body.ends_at, r.body);
+  await pool.query(`UPDATE wa_bulk_sends SET ends_at = NOW() - INTERVAL '1 minute' WHERE id = $1`, [en]);
+  r = await call('POST', `/api/wa-bulk/${en}/start`, {}, admin);
+  check('a send past its end time cannot be started', r.status === 409, r.body);
+  await runDueSchedules();
+  r = await call('GET', `/api/wa-bulk/${en}`, undefined, admin);
+  check('it is closed and nothing was sent', r.body.status === 'done' && r.body.sent === 0 && r.body.pending === 4 && /not sent to/.test(r.body.note ?? ''), r.body);
+
   server.close();
   await pool.end();
   console.log(failures ? `\n${failures} failed` : '\nall passed');

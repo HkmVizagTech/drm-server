@@ -3707,6 +3707,8 @@ CREATE TABLE IF NOT EXISTS wa_bulk_sends (
   finished_at TIMESTAMPTZ
 );
 ALTER TABLE wa_bulk_sends ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ;
+-- Nothing goes out after this time (an invitation must not arrive after the event).
+ALTER TABLE wa_bulk_sends ADD COLUMN IF NOT EXISTS ends_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_wa_bulk_due ON wa_bulk_sends (scheduled_at) WHERE status = 'scheduled';
 CREATE TABLE IF NOT EXISTS wa_bulk_recipients (
   id BIGSERIAL PRIMARY KEY,
