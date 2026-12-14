@@ -35,6 +35,8 @@ interface PersonHit extends CallStateInput {
   phone: string;
   email: string | null;
   total_donated: string;
+  /** City / state where they live or get prasadam, when DRM has it. */
+  location: string | null;
   /** Set when this donor is also a lead - then the call state is the lead's. */
   lead_id: string | null;
 }
@@ -167,8 +169,8 @@ export function GlobalSearch({ autoFocus = false }: { autoFocus?: boolean }) {
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}
-        placeholder="Search name or number…"
-        aria-label="Search leads and donors"
+        placeholder="Search name, number or place…"
+        aria-label="Search leads and donors by name, number or place"
         autoFocus={autoFocus}
         className="h-9 w-full rounded-control border border-line bg-sunken/60 pl-9 pr-10 text-sm text-ink placeholder:text-ink-faint outline-none transition-colors focus:border-brand-500 focus:bg-surface focus:ring-2 focus:ring-brand-500/20 [&::-webkit-search-cancel-button]:appearance-none"
       />
@@ -238,6 +240,7 @@ export function GlobalSearch({ autoFocus = false }: { autoFocus?: boolean }) {
                           {Number(h.person.total_donated) > 0
                             ? ` · gave ₹${Number(h.person.total_donated).toLocaleString("en-IN")}`
                             : ""}
+                          {h.person.location ? ` · ${h.person.location}` : ""}
                         </span>
                         {state.detail && (
                           <span className="block truncate text-xs text-ink-soft">Last call: {state.detail}</span>

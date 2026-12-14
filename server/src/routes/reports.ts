@@ -92,6 +92,63 @@ router.get('/people/roles', async (_req, res) => {
   res.json(result.rows);
 });
 
+// Where people are. A person's place is where they live, else where prasadam goes. City and state are tidied
+// (trimmed, one capitalisation) so "NAGERCOIL" and "Nagercoil" count as one.
+const place = (alias: string, a: string, b: string) =>
+  `INITCAP(LOWER(BTRIM(COALESCE(NULLIF(BTRIM(${alias}${a}), ''), NULLIF(BTRIM(${alias}${b}), '')))))`;
+const CITY = place('p.', 'address_city', 'prasadam_city');
+const STATE = place('p.', 'address_state', 'prasadam_state');
+const PIN = `COALESCE(NULLIF(BTRIM(p.address_pincode), ''), NULLIF(BTRIM(p.prasadam_pincode), ''))`;
+const AREA = `COALESCE(NULLIF(BTRIM(p.address_area), ''), NULLIF(BTRIM(p.prasadam_area), ''))`;
+
+// People by place: how many in each state, and in each city. `placed` is how many people have a place saved.
+router.get('/people/locations', async (_req, res) => {
+  try {
+    const [states, cities, totals] = await Promise.all([
+      pool.query(`SELECT ${STATE} AS state, COUNT(*)::int AS count FROM live_people p WHERE ${STATE} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 100`),
+      pool.query(`SELECT ${CITY} AS city, MAX(${STATE}) AS state, COUNT(*)::int AS count FROM live_people p WHERE ${CITY} IS NOT NULL GROUP BY 1 ORDER BY 3 DESC, 1 LIMIT 300`),
+      pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${CITY} IS NOT NULL OR ${STATE} IS NOT NULL OR ${PIN} IS NOT NULL)::int AS placed FROM live_people p`),
+    ]);
+    res.json({ states: states.rows, cities: cities.rows, total: totals.rows[0].total, placed: totals.rows[0].placed });
+  } catch (err) {
+    console.error('reports people/locations error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not load the places.' });
+  }
+});
+
+// The people in one place (state and/or city), or whose place matches a typed word (city, state, area or pincode).
+router.get('/people/by-location', async (req, res) => {
+  try {
+    const state = String(req.query.state ?? '').trim().slice(0, 80);
+    const city = String(req.query.city ?? '').trim().slice(0, 80);
+    const q = String(req.query.q ?? '').trim().slice(0, 80);
+    const where: string[] = [];
+    const vals: unknown[] = [];
+    if (state) { vals.push(state); where.push(`LOWER(${STATE}) = LOWER($${vals.length})`); }
+    if (city) { vals.push(city); where.push(`LOWER(${CITY}) = LOWER($${vals.length})`); }
+    if (q) {
+      vals.push(`%${q}%`);
+      const n = `$${vals.length}`;
+      where.push(`(${CITY} ILIKE ${n} OR ${STATE} ILIKE ${n} OR ${PIN} ILIKE ${n} OR ${AREA} ILIKE ${n})`);
+    }
+    if (!where.length) where.push(`(${CITY} IS NOT NULL OR ${STATE} IS NOT NULL OR ${PIN} IS NOT NULL)`);
+    const rows = await pool.query(
+      `SELECT p.id, p.name, p.phone, ${CITY} AS city, ${STATE} AS state, ${PIN} AS pincode, ${AREA} AS area,
+              COALESCE((SELECT SUM(d.amount) FROM live_donations d WHERE d.person_id = p.id), 0)::float8 AS total_donated,
+              (SELECT COUNT(*) FROM live_donations d WHERE d.person_id = p.id)::int AS donation_count
+         FROM live_people p
+        WHERE ${where.join(' AND ')}
+        ORDER BY total_donated DESC, p.name
+        LIMIT 500`,
+      vals
+    );
+    res.json({ people: rows.rows, capped: rows.rows.length === 500 });
+  } catch (err) {
+    console.error('reports people/by-location error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not load the people.' });
+  }
+});
+
 // Seva booking stats
 router.get('/seva/summary', async (_req, res) => {
   const result = await pool.query(`

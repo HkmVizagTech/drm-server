@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { apiClient } from "@/lib/api";
 import { currency, number } from "@/lib/format";
-import { Avatar, Card, EmptyState, Icon, PageHeader, Skeleton, StatTile } from "@/components/ui";
+import { Avatar, Card, EmptyState, Icon, Input, PageHeader, Skeleton, StatTile } from "@/components/ui";
 
 interface TopDonor {
   id: string;
@@ -20,6 +20,132 @@ interface TopDonor {
 interface RoleCount {
   role: string;
   count: number;
+}
+
+interface Places {
+  states: { state: string; count: number }[];
+  cities: { city: string; state: string | null; count: number }[];
+  total: number;
+  placed: number;
+}
+interface Located {
+  id: string;
+  name: string;
+  phone: string;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+  area: string | null;
+  total_donated: number;
+  donation_count: number;
+}
+
+/** People by place: the states and cities DRM knows, a search box for any place or pincode, and who lives there. */
+function PeopleByLocation() {
+  const [places, setPlaces] = useState<Places | null>(null);
+  const [state, setState] = useState("");
+  const [city, setCity] = useState("");
+  const [q, setQ] = useState("");
+  const [typed, setTyped] = useState("");
+  const [people, setPeople] = useState<Located[] | null>(null);
+  const [capped, setCapped] = useState(false);
+
+  useEffect(() => {
+    apiClient.get<Places>("/api/reports/people/locations").then(setPlaces).catch(() => setPlaces({ states: [], cities: [], total: 0, placed: 0 }));
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => setQ(typed.trim()), 300);
+    return () => clearTimeout(t);
+  }, [typed]);
+  useEffect(() => {
+    let live = true;
+    setPeople(null);
+    const qs = new URLSearchParams();
+    if (state) qs.set("state", state);
+    if (city) qs.set("city", city);
+    if (q) qs.set("q", q);
+    apiClient
+      .get<{ people: Located[]; capped: boolean }>(`/api/reports/people/by-location?${qs.toString()}`)
+      .then((r) => live && (setPeople(r.people), setCapped(r.capped)))
+      .catch(() => live && setPeople([]));
+    return () => {
+      live = false;
+    };
+  }, [state, city, q]);
+
+  const cities = (places?.cities ?? []).filter((c) => !state || (c.state ?? "").toLowerCase() === state.toLowerCase()).slice(0, 24);
+  const chip = (on: boolean) =>
+    `rounded-full border px-3 py-1 text-sm transition-colors ${on ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-surface text-ink hover:bg-sunken"}`;
+
+  return (
+    <section className="mb-7">
+      <div className="mb-2 flex items-baseline gap-2 px-1">
+        <h2 className="text-xl font-bold tracking-tight text-ink">People by location</h2>
+        {places && (
+          <span className="text-sm text-ink-muted">
+            {number(places.placed)} of {number(places.total)} people have a place saved
+          </span>
+        )}
+      </div>
+      <Card className="space-y-3">
+        <Input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search a city, state, area or pincode" aria-label="Search people by location" />
+        {places === null ? (
+          <Skeleton className="h-16 w-full" />
+        ) : (
+          <>
+            {places.states.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {places.states.slice(0, 14).map((s) => (
+                  <button key={s.state} type="button" className={chip(state === s.state)} onClick={() => (setState(state === s.state ? "" : s.state), setCity(""))}>
+                    {s.state} · {number(s.count)}
+                  </button>
+                ))}
+              </div>
+            )}
+            {cities.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {cities.map((c) => (
+                  <button key={c.city} type="button" className={chip(city === c.city)} onClick={() => setCity(city === c.city ? "" : c.city)}>
+                    {c.city} · {number(c.count)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </Card>
+      <Card padded={false} className="mt-3 overflow-hidden">
+        {people === null ? (
+          <div className="space-y-2 p-4">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
+        ) : people.length === 0 ? (
+          <EmptyState icon="users" title="No one here yet" message="Only people with a city, state or pincode saved show in this list." />
+        ) : (
+          <ul className="divide-y divide-line-soft">
+            {people.map((p) => (
+              <li key={p.id}>
+                <Link href={`/people/${p.id}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-sunken">
+                  <Avatar name={p.name} size="lg" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[1rem] font-semibold text-ink">{p.name}</span>
+                    <span className="block truncate text-[0.8125rem] text-ink-muted">
+                      {[p.area, p.city, p.state, p.pincode].filter(Boolean).join(", ") || "-"} · <span className="tabular-nums">{p.phone}</span>
+                    </span>
+                  </span>
+                  {p.total_donated > 0 && <span className="flex-none text-sm font-semibold tabular-nums text-ink">{currency(p.total_donated)}</span>}
+                  <Icon name="chevronRight" size={15} className="flex-none text-ink-faint" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      {capped && <p className="mt-1 px-1 text-xs text-ink-muted">Showing the first 500. Narrow it with a state, city or search.</p>}
+    </section>
+  );
 }
 
 export default function ReportsPage() {
@@ -35,7 +161,7 @@ export default function ReportsPage() {
 
   return (
     <div>
-      <PageHeader eyebrow="Insight" title="Reports" subtitle="Top donors and people by role." />
+      <PageHeader eyebrow="Insight" title="Reports" subtitle="Top donors, people by role and people by location." />
 
       {/* People by role: one tile each, the way a widget shows a number. */}
       <section className="mb-7">
@@ -58,6 +184,8 @@ export default function ReportsPage() {
           </div>
         )}
       </section>
+
+      <PeopleByLocation />
 
       <section>
         <div className="mb-2 flex items-baseline gap-2 px-1">

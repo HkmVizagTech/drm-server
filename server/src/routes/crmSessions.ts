@@ -1081,7 +1081,7 @@ router.post('/sessions/:id/end', async (req, res) => {
 /**
  * GET /search?q= - the box in the top bar.
  *
- * A number or a name, from anywhere. Leads within what this person may see;
+ * A number, a name or a place (city, state, area, or a 6-digit pincode), from anywhere. Leads within what this person may see;
  * donors (people) for everyone, since the People screen is open to all.
  * Phone matching is on digits, so "98765 43210", "+91 9876543210" and
  * "9876543210" all find the same person.
@@ -1122,6 +1122,7 @@ router.get('/search', async (req, res) => {
       ),
       pool.query(
         `SELECT p.id, p.name, p.phone, p.email,
+                NULLIF(concat_ws(', ', COALESCE(NULLIF(p.address_area, ''), NULLIF(p.prasadam_area, '')), COALESCE(NULLIF(p.address_city, ''), NULLIF(p.prasadam_city, '')), COALESCE(NULLIF(p.address_state, ''), NULLIF(p.prasadam_state, ''))), '') AS location,
                 (SELECT COALESCE(SUM(d.amount), 0) FROM donations d WHERE d.person_id = p.id)::numeric AS total_donated,
                 -- A donor who is also a lead carries the lead's calling state,
                 -- so a search by name shows "called yesterday" either way.
@@ -1130,11 +1131,15 @@ router.get('/search', async (req, res) => {
            FROM live_people p
            LEFT JOIN leads pl ON pl.phone = right(regexp_replace(p.phone, '\\D', '', 'g'), 10)
            LEFT JOIN crm_dispositions pld ON pld.slug = pl.last_outcome
-          WHERE (CASE WHEN $4::boolean THEN regexp_replace(p.phone, '\\D', '', 'g') LIKE $2::text
-                      ELSE (p.name ILIKE $1::text OR p.email ILIKE $1::text) END)
+          WHERE (CASE WHEN $4::boolean THEN (regexp_replace(p.phone, '\\D', '', 'g') LIKE $2::text
+                                            OR ($5::text IS NOT NULL AND $5::text IN (p.address_pincode, p.prasadam_pincode)))
+                      -- A name, an email or a place: city, state or area (where they live or where prasadam goes).
+                      ELSE (p.name ILIKE $1::text OR p.email ILIKE $1::text
+                            OR p.address_city ILIKE $1::text OR p.address_state ILIKE $1::text OR p.address_area ILIKE $1::text
+                            OR p.prasadam_city ILIKE $1::text OR p.prasadam_state ILIKE $1::text OR p.prasadam_area ILIKE $1::text) END)
           ORDER BY (lower(p.name) = lower($3::text)) DESC, p.updated_at DESC
           LIMIT 8`,
-        [like, phoneLike, q, byPhone]
+        [like, phoneLike, q, byPhone, /^\d{6}$/.test(q) ? q : null]
       ),
     ]);
     // A whole number that is a colleague's lead: not shown (the caller may
