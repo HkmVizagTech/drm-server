@@ -428,12 +428,33 @@ export function providerFor(name: Channel | string = 'flaxxa'): WaProvider {
 }
 
 let templateCache: { at: number; list: TemplateInfo[] } | null = null;
-/** Approved templates (text ones, and ones that carry a picture/video/document), cached for 10 minutes. */
+let templateLoading: Promise<TemplateInfo[]> | null = null;
+function loadTemplatesNow(): Promise<TemplateInfo[]> {
+  if (!templateLoading) {
+    templateLoading = providerFor()
+      .listTemplates()
+      .then((list) => {
+        templateCache = { at: Date.now(), list };
+        return list;
+      })
+      .finally(() => {
+        templateLoading = null;
+      });
+  }
+  return templateLoading;
+}
+/** Approved templates (text ones, and ones that carry a picture/video/document). Fresh for 10 minutes; after that the
+ *  last list is returned at once while a new one loads in the background, so a click never waits on the provider. */
 export async function chatTemplates(force = false): Promise<TemplateInfo[]> {
-  if (!force && templateCache && Date.now() - templateCache.at < 10 * 60 * 1000) return templateCache.list;
-  const list = await providerFor().listTemplates();
-  templateCache = { at: Date.now(), list };
-  return list;
+  if (!force && templateCache) {
+    if (Date.now() - templateCache.at >= 10 * 60 * 1000) loadTemplatesNow().catch(() => undefined);
+    return templateCache.list;
+  }
+  return loadTemplatesNow();
+}
+/** Load the template list at start-up so the first click after a deploy is quick too. */
+export function warmChatTemplates(): void {
+  loadTemplatesNow().catch((e) => console.error('[wa] template warm-up failed:', (e as Error).message));
 }
 
 /* ------------------------------------------------------------------- media */
