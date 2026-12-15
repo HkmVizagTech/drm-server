@@ -1068,6 +1068,35 @@ router.patch('/:ref', allow(...MANAGE), async (req, res) => {
   }
 });
 
+// Admin only: delete a brick record for good (its picture, chat notes and history go with it). The
+// donor's donation is not touched - only the wall entry. Used to clear records filed by mistake.
+router.delete('/:ref', allow(...MANAGE), async (req, res) => {
+  try {
+    const item = await itemFor(String(req.params.ref));
+    if (!item) return notFound(res);
+    const client = await pool.connect();
+    let keys: string[] = [];
+    try {
+      await client.query('BEGIN');
+      const pics = await client.query('SELECT r2_key FROM seva_wall_pictures WHERE item_id = $1', [item.id]);
+      keys = pics.rows.map((p) => p.r2_key).filter(Boolean);
+      await client.query('DELETE FROM seva_wall_items WHERE id = $1', [item.id]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    } finally {
+      client.release();
+    }
+    for (const k of keys) void deleteObject(k);
+    console.log(`seva-wall: ${req.user?.userId ?? 'admin'} deleted brick ${item.id}`);
+    res.json({ ok: true, ref: String(req.params.ref) });
+  } catch (err) {
+    console.error('seva-wall delete error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not delete the brick.' });
+  }
+});
+
 // The printer uploads the picture of the printed brick. That moves it to the Seva
 // wall for review. It can be uploaded again - to replace a picture that is not
 // good - while the brick is still to print, sent back, or waiting with nobody

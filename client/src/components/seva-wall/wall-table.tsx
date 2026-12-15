@@ -785,6 +785,8 @@ export default function WallTable({ view }: { view: WallView }) {
   const [stage, setStage] = useSessionState(`wall:${view}:stage`, "");
   const [kind, setKind] = useSessionState(`wall:${view}:kind`, "");
   const [priority, setPriority] = useSessionState(`wall:${view}:priority`, "");
+  const [deleting, setDeleting] = useState<Row | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   // When the picture was uploaded: "" any time, or a preset / custom range of IST days.
   const [uploaded, setUploaded] = useSessionState(`wall:${view}:uploaded`, "");
   const [upFrom, setUpFrom] = useSessionState(`wall:${view}:upFrom`, "");
@@ -907,6 +909,21 @@ export default function WallTable({ view }: { view: WallView }) {
     }
   }
 
+  async function deleteRow() {
+    if (!deleting) return;
+    setDeletingBusy(true);
+    try {
+      await apiClient.delete(`/api/seva-wall/${deleting.ref}`);
+      toast.success("Record deleted");
+      setDeleting(null);
+      await load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setDeletingBusy(false);
+    }
+  }
+
   async function setRowPriority(ref: string, value: string) {
     try {
       await apiClient.patch(`/api/seva-wall/${ref}`, { priority: value });
@@ -1008,6 +1025,11 @@ export default function WallTable({ view }: { view: WallView }) {
                     {(isPrinter || role === "admin" || role === "caller") && (
                       <span className="mt-1 block">
                         <MessagesButton row={r} viewer={role ?? ""} onOpen={() => setTalking(r)} />
+                      </span>
+                    )}
+                    {isAdmin && (
+                      <span className="mt-1 block">
+                        <button type="button" className="text-xs font-medium text-danger hover:underline" onClick={() => setDeleting(r)}>Delete record</button>
                       </span>
                     )}
                     {r.status === "in_review" && r.called_at && r.called_by_name && (
@@ -1705,6 +1727,23 @@ export default function WallTable({ view }: { view: WallView }) {
             void load();
           }}
         />
+      )}
+      {deleting && (
+        <Modal
+          title="Delete this brick record?"
+          onClose={() => setDeleting(null)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button variant="danger" loading={deletingBusy} onClick={() => void deleteRow()}>Yes, delete it</Button>
+            </>
+          }
+        >
+          <div className="space-y-2 text-sm">
+            <p className="font-semibold text-ink">{printName(deleting)}</p>
+            <p className="text-ink-muted">This removes the record, its picture and its notes for good. The donation itself is not touched. It cannot be undone.</p>
+          </div>
+        </Modal>
       )}
       {talking && <Messages row={talking} asking={isPrinter || view === "print"} onClose={() => setTalking(null)} onChanged={() => void load()} />}
       {sendingBack && (
