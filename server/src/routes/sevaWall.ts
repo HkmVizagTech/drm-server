@@ -1590,12 +1590,17 @@ router.post('/:ref/send-whatsapp', allow(...REVIEW), async (req, res) => {
     if (!conv) return res.status(400).json({ error: 'This is not a WhatsApp number.', code: 'bad_number' });
 
     const file = { bytes, mime, filename: 'brick.jpg' };
+    // The approved thank-you template is always the way when it is set up: Omni does not take a free-form
+    // picture message ("No media file was uploaded"), and a template works inside and outside the 24 hours.
+    // The free-form picture is only the fallback when no template is set up and the donor wrote in the last 24 hours.
+    const tplName = process.env.FLAXXA_SEVA_THANKS_TEMPLATE;
+    const tplFound = tplName ? (await chatTemplates().catch(() => [])).find((t) => t.name === tplName) : null;
     let out;
-    if (windowOpen(conv)) {
+    if (!(tplFound && tplFound.header === 'IMAGE') && windowOpen(conv)) {
       out = await sendOutbound(conv, req.user!.userId, { kind: 'media', bytes, mime, filename: 'brick.jpg', caption: message, clientRef: req.body?.client_ref, wallRef: item.id });
     } else {
-      const name = process.env.FLAXXA_SEVA_THANKS_TEMPLATE;
-      const tpl = name ? (await chatTemplates().catch(() => [])).find((t) => t.name === name) : null;
+      const name = tplName;
+      const tpl = tplFound;
       if (!tpl || tpl.header !== 'IMAGE') {
         return res.status(409).json({
           error: name
@@ -1611,7 +1616,7 @@ router.post('/:ref/send-whatsapp', allow(...REVIEW), async (req, res) => {
     if (out.message.status === 'failed') return res.status(502).json({ error: out.message.error || 'WhatsApp did not accept the message.', code: 'failed' });
 
     // The brick is marked "WhatsApp sent" when WhatsApp reports it delivered (services/whatsappChat.ts).
-    res.json({ ok: true, conversation_id: conv.id, via: windowOpen(conv) ? 'chat' : 'template' });
+    res.json({ ok: true, conversation_id: conv.id, via: out.message.msg_type === 'template' || tplFound?.header === 'IMAGE' ? 'template' : 'chat' });
   } catch (err) {
     console.error('seva-wall send-whatsapp error:', (err as Error).message);
     res.status(500).json({ error: 'Could not send. Try again.' });

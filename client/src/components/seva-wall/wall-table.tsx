@@ -357,16 +357,17 @@ function ContactIcons({ row }: { row: Row }) {
   const openWhatsApp = async () => {
     setChecking(true);
     try {
-      const w = await apiClient.get<{ replied: boolean }>(`/api/wa-chat/window?phone=${to.slice(-10)}`);
-      if (w.replied) openChat();
-      else {
-        // Past the 24 hours only an approved template can go. When the temple has its brick-picture template,
-        // use it; otherwise tell the caller, with their own WhatsApp ready.
-        const t = await apiClient.get<{ template: { name: string; paramCount: number } | null }>("/api/wa-chat/brick-template").catch(() => ({ template: null }));
-        if (t.template && row.has_image) {
-          const donor = (row.donor_name ?? "").trim() || "Devotee";
-          openChat({ name: t.template.name, params: [donor, KIND_LABEL[row.kind]].slice(0, t.template.paramCount) });
-        } else setBlocked(true);
+      // The approved brick-picture template is used whenever the temple has one - Omni does not take a free-form
+      // picture message, and a template works in and out of the 24 hours. Only without a template does it
+      // fall back to the donor's 24-hour window, and then to the caller's own WhatsApp.
+      const t = await apiClient.get<{ template: { name: string; paramCount: number } | null }>("/api/wa-chat/brick-template").catch(() => ({ template: null }));
+      if (t.template && row.has_image) {
+        const donor = (row.donor_name ?? "").trim() || "Devotee";
+        openChat({ name: t.template.name, params: [donor, KIND_LABEL[row.kind]].slice(0, t.template.paramCount) });
+      } else {
+        const w = await apiClient.get<{ replied: boolean }>(`/api/wa-chat/window?phone=${to.slice(-10)}`);
+        if (w.replied) openChat();
+        else setBlocked(true);
       }
     } catch {
       setBlocked(true);
