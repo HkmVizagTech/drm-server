@@ -140,7 +140,7 @@ export default function CallingSettingsPage() {
   return (
     <Suspense
       fallback={
-        <div className="max-w-6xl">
+        <div className="max-w-[2400px]">
           <Card>
             <Skeleton className="h-40 w-full" />
           </Card>
@@ -219,7 +219,7 @@ function CallingSettings() {
     // Wider than the old max-w-4xl: the QR and preacher tables carry seven or
     // eight columns and were being clipped at the right edge, which hid the
     // money. Tables inside still scroll on a narrow screen.
-    <div className="max-w-6xl">
+    <div className="max-w-[2400px]">
       <PageHeader
         eyebrow="Setup"
         title="Calling settings"

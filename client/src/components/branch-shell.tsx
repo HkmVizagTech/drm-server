@@ -15,7 +15,7 @@ export function BranchShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-page text-ink">
       <header className="sticky top-0 z-30 border-b border-line-soft bg-white/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-[2400px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <BrandMark />
             <div className="min-w-0">
@@ -46,7 +46,7 @@ export function BranchShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-[1400px] px-4 pb-16 pt-5 sm:px-6 sm:pt-6">{children}</main>
+      <main className="mx-auto max-w-[2400px] px-4 pb-16 pt-5 sm:px-6 sm:pt-6">{children}</main>
       <Toaster />
     </div>
   );

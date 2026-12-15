@@ -181,7 +181,7 @@ function LeadsScreen() {
           {/* Fixed to the bottom of the window (above the tab bar on a phone), however short
               or long the list - the page controls are always in the same place. */}
           <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-20 md:bottom-0">
-            <div className="mx-auto max-w-6xl px-4 pb-2 sm:px-6 md:pb-3">
+            <div className="mx-auto max-w-[2400px] px-4 pb-2 sm:px-6 md:pb-3">
               <div className="overflow-hidden rounded-card border border-line-soft shadow-raised">
             <Pagination
               page={data.page}

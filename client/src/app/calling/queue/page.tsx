@@ -220,7 +220,7 @@ export default function CallScreenPage() {
 
 function CallSkeleton() {
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
+    <div className="mx-auto max-w-[2400px] space-y-4">
       <Skeleton className="h-6 w-48" />
       <Skeleton className="h-2 w-full" rounded="rounded-pill" />
       <Card>
@@ -1270,7 +1270,7 @@ function CallScreen({
   ) : null;
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-[2400px]">
       {header}
 
       <CallBanners back={here} />

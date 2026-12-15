@@ -111,7 +111,7 @@ export function NavBar({
 }) {
   return (
     <div className="sticky bottom-0 z-20 -mx-4 mt-4 border-t border-line-soft bg-white/85 px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] backdrop-blur-xl sm:-mx-6 sm:px-6">
-      <div className="mx-auto flex max-w-6xl items-center gap-2">
+      <div className="mx-auto flex max-w-[2400px] items-center gap-2">
         <div className="flex flex-1 gap-2 sm:flex-none">{left}</div>
         <div className="flex flex-[2] justify-end gap-2 sm:flex-1">{right}</div>
       </div>

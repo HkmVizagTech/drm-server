@@ -195,7 +195,7 @@ export default function DevoteeAddRecordPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-[2400px]">
       <h1 className="mb-1 text-xl font-semibold text-ink">Add record</h1>
       <p className="mb-5 text-sm text-ink-muted">The name to print is what appears on the brick.</p>
 
