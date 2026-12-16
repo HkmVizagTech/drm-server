@@ -1382,7 +1382,7 @@ export default function WallTable({ view }: { view: WallView }) {
           <option value="square">Square foot seva</option>
           <option value="mandir">Mandir nirmana seva</option>
         </Select>
-        {!isPrinter && (data?.devotees?.length ?? 0) > 0 && (
+        {(data?.devotees?.length ?? 0) > 0 && (
           <Select
             value={devotee}
             onChange={(v) => {

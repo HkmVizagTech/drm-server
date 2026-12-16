@@ -3,12 +3,14 @@
 // Add record, for a devotee: the name to print on the brick and the amount are required;
 // the receipt number is optional. Rs 1,500 is one brick, so the amount decides how many names can be added. The record joins the same list the team works from.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { currency, shortDate } from "@/lib/format";
 import { Alert, Badge, Button, EmptyState, Field, Input, Modal, SegmentedControl, Select, TableShell, Tbody, Td, Th, Thead } from "@/components/ui";
 import { NamesField, fitNames } from "@/components/seva-wall/names-field";
+import { readBase64, shrink } from "@/lib/brick-picture";
+import { toast } from "@/components/toast";
 import { WHATSAPP_PATH, digitsOf, thanksMessage } from "@/components/seva-wall/wall-table";
 
 type Kind = "brick" | "square" | "mandir";
@@ -124,6 +126,28 @@ export default function DevoteeAddRecordPage() {
   const [mine, setMine] = useState<Mine[] | null>(null);
   const [show, setShow] = useState<"all" | "not_printed" | "waiting" | "approved">("all");
   const [search, setSearch] = useState("");
+  // Uploading the picture of a brick that is not printed yet: pick a file, it goes to the callers to approve.
+  const fileRef = useRef<HTMLInputElement>(null);
+  const uploadFor = useRef<string | null>(null);
+  const [uploading, setUploading] = useState<string | null>(null);
+  async function onPicked(picked: File | undefined) {
+    const ref = uploadFor.current;
+    if (fileRef.current) fileRef.current.value = "";
+    if (!picked || !ref) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(picked.type)) return toast.error("Use a JPG, PNG or WebP picture.");
+    setUploading(ref);
+    try {
+      const file = await shrink(picked);
+      if (file.size > 5 * 1024 * 1024) throw new Error("That picture is over 5 MB. Use a smaller one.");
+      await apiClient.post(`/api/seva-wall/mine/${ref}/image`, { mime: file.type, base64: await readBase64(file) });
+      toast.success("Picture uploaded", "It has gone to the callers to approve.");
+      await loadMine();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not upload the picture.");
+    } finally {
+      setUploading(null);
+    }
+  }
 
   const loadMine = useCallback(async () => {
     try {
@@ -264,6 +288,7 @@ export default function DevoteeAddRecordPage() {
           />
         </div>
       )}
+      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => void onPicked(e.target.files?.[0])} />
       <TableShell>
         <Thead>
           <Th>Picture</Th>
@@ -302,7 +327,26 @@ export default function DevoteeAddRecordPage() {
               const st = standing(r);
               return (
                 <tr key={r.ref}>
-                  <Td>{r.has_image ? <Thumb row={r} /> : <span className="text-ink-faint">-</span>}</Td>
+                  <Td>
+                    {r.has_image ? (
+                      <Thumb row={r} />
+                    ) : r.status === "to_print" || r.status === "needs_reprint" ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon="upload"
+                        loading={uploading === r.ref}
+                        onClick={() => {
+                          uploadFor.current = r.ref;
+                          fileRef.current?.click();
+                        }}
+                      >
+                        Upload
+                      </Button>
+                    ) : (
+                      <span className="text-ink-faint">-</span>
+                    )}
+                  </Td>
                   <Td>{r.donor_name || "-"}</Td>
                   <Td className="tabular-nums">{r.phone || "-"}</Td>
                   <Td>{r.honoree_name || <span className="text-ink-faint">-</span>}</Td>

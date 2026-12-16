@@ -323,7 +323,7 @@ router.get('/', allow(...LOOK), async (req, res) => {
       w2.push(`w.priority = $${vals.length}`);
     }
     // Only the bricks devotees added: all of them ("any"), or one devotee's. For the people who review them.
-    if (devoteeAsked && role !== 'brick_printer') {
+    if (devoteeAsked) {
       if (UUID_RE.test(devoteeAsked)) {
         vals.push(devoteeAsked);
         w2.push(`w.created_by = $${vals.length}::uuid`);
@@ -398,7 +398,7 @@ router.get('/', allow(...LOOK), async (req, res) => {
            LEFT JOIN users cu ON cu.id = w.called_by
            LEFT JOIN users dv ON dv.id = w.created_by AND dv.role = 'devotee'
            ${clause}
-          ORDER BY ${devoteeAsked && role !== 'brick_printer' ? `(w.status = 'sent') ASC, ` : ''}${order}
+          ORDER BY ${devoteeAsked ? `(w.status = 'sent') ASC, ` : ''}${order}
           LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
         values
       ),
@@ -418,15 +418,12 @@ router.get('/', allow(...LOOK), async (req, res) => {
     ]);
 
     const baseUrl = publicBase(req);
-    // The devotees who have added bricks, for the "Added by" filter. Not for the printer.
-    const devotees =
-      role === 'brick_printer'
-        ? []
-        : (
-            await pool.query(
-              `SELECT DISTINCT u.id, u.name FROM seva_wall_items i JOIN users u ON u.id = i.created_by AND u.role = 'devotee' ORDER BY u.name`
-            )
-          ).rows;
+    // The devotees who have added bricks, for the "Added by" filter (the printer's too).
+    const devotees = (
+      await pool.query(
+        `SELECT DISTINCT u.id, u.name FROM seva_wall_items i JOIN users u ON u.id = i.created_by AND u.role = 'devotee' ORDER BY u.name`
+      )
+    ).rows;
     let uncalled = 0; // in review and not called yet, whatever happened to its WhatsApp: the printer's "Uploaded"
     const counts: Record<string, number> = { to_print: 0, needs_reprint: 0, to_call: 0, called: 0, failed: 0, sent: 0, due: 0, questions: 0 };
     for (const r of tally.rows) {
@@ -801,6 +798,27 @@ router.post('/mine/:ref/shared', allow('devotee'), async (req, res) => {
   } catch (err) {
     console.error('seva-wall mine shared error:', (err as Error).message);
     res.status(500).json({ error: 'Could not save that.' });
+  }
+});
+
+// A devotee uploads the picture of a brick of theirs that is still not printed. It then goes to the callers to
+// approve, exactly as when the printer uploads it.
+router.post('/mine/:ref/image', allow('devotee'), async (req, res) => {
+  try {
+    if (!UUID_RE.test(String(req.params.ref))) return res.status(404).json({ error: 'Record not found.' });
+    const own = await pool.query(
+      `SELECT status::text AS status FROM seva_wall_items WHERE id = $1 AND created_by = $2 AND donation_id IS NULL`,
+      [String(req.params.ref), req.user!.userId]
+    );
+    if (!own.rowCount) return res.status(404).json({ error: 'Record not found.' });
+    if (!['to_print', 'needs_reprint'].includes(own.rows[0].status)) {
+      return res.status(409).json({ error: 'This brick already has its picture.' });
+    }
+    const r = await storePicture(String(req.params.ref), req.user!.userId, req.body?.mime, req.body?.base64);
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    console.error('seva-wall devotee upload error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not save the picture.' });
   }
 });
 
