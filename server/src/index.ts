@@ -66,6 +66,7 @@ import waThanksRoutes from './routes/waThanks';
 import waChatRoutes, { webhookRouter as waChatWebhook } from './routes/waChat';
 import donorCareRoutes from './routes/donorCare';
 import waBulkRoutes from './routes/waBulk';
+import { closeStaleAuto } from './services/autoVisits';
 import { warmChatTemplates } from './services/whatsappChat';
 import { resumeBulkSends, scheduleBulkSends } from './services/waBulkSend';
 import { startOmniTicks } from './services/omniTicks';
@@ -454,6 +455,8 @@ async function start(): Promise<void> {
     .catch((e) => console.error('[donations-page rule] failed:', (e as Error).message));
   // A bulk WhatsApp send that was going when the server stopped carries on where it left off.
   warmChatTemplates();
+  // Close visits whose return has stood for 10 minutes, even when nobody is looking at the page.
+  setInterval(() => void closeStaleAuto().catch((e) => console.error('[visits] close failed:', (e as Error).message)), 60_000);
   resumeBulkSends().catch((e) => console.error('[wa-bulk] resume failed:', (e as Error).message));
   // Scheduled bulk sends start by themselves at their time.
   scheduleBulkSends();

@@ -3752,3 +3752,21 @@ CREATE TABLE IF NOT EXISTS wa_omni_events (
   received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   body TEXT NOT NULL
 );
+
+
+/* Where a devotee's phone last said it was. The Android app reports it every few minutes while the devotee is linked
+   and has allowed location; DRM keeps only the latest point, so the devotee team can see who is where right now.
+   There is no trail: each report replaces the one before. */
+CREATE TABLE IF NOT EXISTS devotee_locations (
+  devotee_id UUID PRIMARY KEY REFERENCES devotees(id) ON DELETE CASCADE,
+  lat DOUBLE PRECISION NOT NULL,
+  lng DOUBLE PRECISION NOT NULL,
+  accuracy REAL,
+  recorded_at TIMESTAMPTZ NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+/* Coming back to the temple does not check a devotee out at once: the return is held for 10 minutes and the visit
+   is closed only if the phone is still inside then. returning_at is when it came back; it is cleared if the phone
+   leaves again within the 10 minutes (the same visit goes on), and when the visit is closed. */
+ALTER TABLE devotee_visits ADD COLUMN IF NOT EXISTS returning_at TIMESTAMPTZ;

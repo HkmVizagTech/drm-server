@@ -3,13 +3,15 @@
 // Who the devotees are and who runs each branch: add and edit devotees (with their branch), switch one
 // off, and - for the admin - make a login for a branch's own admin.
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { number } from "@/lib/format";
 import { whereAmI, type Branch, type BranchAdmin, type DevoteeAdmin, type TeamDevotee } from "@/lib/devotee-team";
 import { toast } from "@/components/toast";
 import { Alert, Avatar, Badge, Button, Card, EmptyState, Field, Input, Modal, SearchInput, Select, TableShell, Tbody, Td, Th, Thead, Toggle } from "@/components/ui";
-import { LoadingRows, branchName } from "./views";
+import { LoadingRows, branchName, openDevotee } from "./views";
 
 type Branches = { code: string; name: string }[];
 
@@ -31,6 +33,7 @@ export function DevoteesView({
   locked: boolean;
   allBranches: Branches;
 }) {
+  const router = useRouter();
   const [rows, setRows] = useState<TeamDevotee[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -94,12 +97,12 @@ export function DevoteesView({
               </tr>
             ) : (
               rows.map((d) => (
-                <tr key={d.id} className={d.active ? "" : "opacity-60"}>
+                <tr key={d.id} onClick={openDevotee(router, d.id)} className={`cursor-pointer hover:bg-sunken/60 ${d.active ? "" : "opacity-60"}`}>
                   <Td>
                     <div className="flex items-center gap-2.5">
                       <Avatar name={d.name} size="sm" />
                       <div className="min-w-0">
-                        <p className="font-medium text-ink">{d.name}</p>
+                        <Link href={`/devotee-team/${d.id}`} className="font-medium text-ink hover:text-brand-700 hover:underline">{d.name}</Link>
                         {d.code && <p className="text-xs text-ink-muted">{d.code}</p>}
                         {d.manages_branch && (
                           <p className="mt-0.5">

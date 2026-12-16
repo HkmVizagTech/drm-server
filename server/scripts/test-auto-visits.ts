@@ -62,9 +62,12 @@ async function main() {
   const again = await applyAutoEvent(U, { event: 'exit', ...gate, at: t0 + MIN });
   check('a second exit while out does nothing', again.ok === false && again.ignored === 'already-open', again);
   const back1 = await applyAutoEvent(U, { event: 'enter', lat: 17.68, lng: 83.21, accuracy: 15, at: t0 + HOUR });
-  check('coming back ends it', back1.ok && back1.action === 'ended', back1);
+  check('coming back is held, not closed', back1.ok && back1.action === 'returning', back1);
   v = await visits();
-  check('with the return point and time', v.length === 1 && v[0].checked_out_at !== null && v[0].out_lat === 17.68 && !v[0].no_return, v);
+  check('the visit is still open with the return point', v.length === 1 && v[0].checked_out_at === null && v[0].out_lat === 17.68, v);
+  await closeStaleAuto();
+  v = await visits();
+  check('once ten minutes have stood it closes at the return time', v.length === 1 && v[0].checked_out_at?.getTime() === t0 + HOUR && !v[0].no_return, v);
   const dup = await applyAutoEvent(U, { event: 'enter', lat: 17.68, lng: 83.21, accuracy: 15, at: t0 + HOUR });
   check('a repeated return does nothing', dup.ok === false && dup.ignored === 'not-open', dup);
   const late = await applyAutoEvent(U, { event: 'exit', ...gate, at: t0 });
@@ -81,7 +84,22 @@ async function main() {
   check('and leaves no row', (await visits()).length === 1);
   const edge = await applyAutoEvent(U, { event: 'exit', ...gate, at: t0 + 100 * MIN });
   const ten = await applyAutoEvent(U, { event: 'enter', lat: 17.68, lng: 83.21, accuracy: 15, at: t0 + 100 * MIN + 10 * MIN });
-  check('exactly ten minutes counts', edge.ok && ten.ok && ten.action === 'ended' && (await visits()).length === 2, { edge, ten });
+  await closeStaleAuto();
+  check('exactly ten minutes counts', edge.ok && ten.ok && ten.action === 'returning' && (await visits()).length === 2, { edge, ten });
+
+  console.log('\nBack, then out again within ten minutes');
+  const out3 = await applyAutoEvent(U, { event: 'exit', ...gate, at: t0 + 150 * MIN });
+  const ret3 = await applyAutoEvent(U, { event: 'enter', lat: 17.68, lng: 83.21, accuracy: 15, at: t0 + 175 * MIN });
+  const again3 = await applyAutoEvent(U, { event: 'exit', ...gate, at: t0 + 177 * MIN });
+  check('it is the same trip', out3.ok && ret3.ok && again3.ok && again3.action === 'resumed', again3);
+  const open3 = (await visits()).filter((x) => x.checked_out_at === null);
+  check('still one open visit, return point cleared', open3.length === 1 && open3[0].out_lat === null, open3);
+  const ret4 = await applyAutoEvent(U, { event: 'enter', lat: 17.68, lng: 83.21, accuracy: 15, at: Date.now() - 2 * MIN });
+  await closeStaleAuto();
+  check('a return only two minutes old is not closed yet', ret4.ok && (await visits()).some((x) => x.checked_out_at === null));
+  await pool.query(`UPDATE devotee_visits SET returning_at = NOW() - interval '11 minutes' WHERE returning_at IS NOT NULL`);
+  await closeStaleAuto();
+  check('after ten minutes it closes', !(await visits()).some((x) => x.checked_out_at === null));
 
   console.log('\nA manual visit');
   await pool.query(`INSERT INTO devotee_visits (devotee_id, branch, checked_in_at, in_lat, in_lng) SELECT id, branch, NOW() - interval '5 minutes', 17.7, 83.3 FROM devotees`);

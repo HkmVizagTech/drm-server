@@ -231,6 +231,36 @@ router.post('/visits/auto', deviceAuth, async (req: DeviceReq, res) => {
   }
 });
 
+/** POST /api/app/location { lat, lng, accuracy?, at? } - where the phone is now. Only the latest point is kept. */
+router.post('/location', deviceAuth, async (req: DeviceReq, res) => {
+  try {
+    if (!isDevotee(req)) return res.status(403).json({ error: 'Location sharing is for devotees.' });
+    const b = req.body ?? {};
+    const lat = Number(b.lat);
+    const lng = Number(b.lng);
+    if (b.lat == null || b.lng == null || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return res.status(400).json({ error: 'A location is needed.' });
+    }
+    const acc = Number(b.accuracy);
+    const atMs = Number(b.at);
+    // The phone's own clock for when it saw the point; a missing or absurd time (more than a minute ahead) is now.
+    const at = Number.isFinite(atMs) && atMs > 0 && atMs < Date.now() + 60_000 ? new Date(atMs) : new Date();
+    await pool.query(
+      `INSERT INTO devotee_locations (devotee_id, lat, lng, accuracy, recorded_at)
+       SELECT d.id, $2, $3, $4, $5 FROM devotees d WHERE d.user_id = $1 AND d.active
+       ON CONFLICT (devotee_id) DO UPDATE
+         SET lat = EXCLUDED.lat, lng = EXCLUDED.lng, accuracy = EXCLUDED.accuracy,
+             recorded_at = EXCLUDED.recorded_at, received_at = NOW()
+       WHERE devotee_locations.recorded_at <= EXCLUDED.recorded_at`,
+      [req.device!.user_id, lat, lng, Number.isFinite(acc) && acc >= 0 ? acc : null, at]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('phoneApp.location error:', err);
+    res.status(500).json({ error: 'Could not save the location.' });
+  }
+});
+
 /** POST /api/app/calls { calls: [...] } - the calls the phone saw since its last sync. */
 router.post('/calls', deviceAuth, async (req: DeviceReq, res) => {
   const calls = Array.isArray(req.body?.calls) ? (req.body.calls as ReportedCall[]).slice(0, 200) : [];

@@ -3,6 +3,8 @@
 // How the devotees' days went: the overview (one row per devotee) and the visits behind it (one row per
 // check-in, with where it was). For the admin across all branches, and for a branch admin across their own.
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiClient } from "@/lib/api";
 import { clockTime, currency, number, shortDate } from "@/lib/format";
@@ -17,6 +19,14 @@ export interface Scope {
 
 const qs = (s: Scope, extra: Record<string, string> = {}) =>
   new URLSearchParams({ branch: s.branch, from: s.from, to: s.to, ...extra }).toString();
+
+/** A row that opens the devotee's page when clicked anywhere except on a button, link or switch inside it. */
+export function openDevotee(router: { push: (href: string) => void }, id: string) {
+  return (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("button, a, input, [role=switch]")) return;
+    router.push(`/devotee-team/${id}`);
+  };
+}
 
 export const branchName = (branches: { code: string; name: string }[], code: string) => branches.find((b) => b.code === code)?.name ?? code;
 
@@ -61,6 +71,7 @@ export function OverviewView({
   showBranch: boolean;
   onOpenVisits: (devoteeId: string) => void;
 }) {
+  const router = useRouter();
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -113,12 +124,12 @@ export function OverviewView({
               </tr>
             ) : (
               data.devotees.map((d: DevoteeDay) => (
-                <tr key={d.id} className={d.active ? "" : "opacity-60"}>
+                <tr key={d.id} onClick={openDevotee(router, d.id)} className={`cursor-pointer hover:bg-sunken/60 ${d.active ? "" : "opacity-60"}`}>
                   <Td>
                     <div className="flex items-center gap-2.5">
                       <Avatar name={d.name} size="sm" />
                       <div className="min-w-0">
-                        <p className="font-medium text-ink">{d.name}</p>
+                        <Link href={`/devotee-team/${d.id}`} className="font-medium text-ink hover:text-brand-700 hover:underline">{d.name}</Link>
                         <p className="text-xs tabular-nums text-ink-muted">
                           {d.phone}
                           {showBranch && ` · ${branchName(branches, d.branch)}`}

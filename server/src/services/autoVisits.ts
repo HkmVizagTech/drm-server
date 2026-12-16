@@ -19,6 +19,8 @@ const TZ = `'${APP_TIMEZONE}'`;
 
 /** A trip shorter than this is not a visit. */
 export const MIN_AUTO_MINUTES = 10;
+/** After coming back, the phone must still be inside the circle this long before the visit is closed. */
+export const RETURN_DWELL_MINUTES = 10;
 
 export interface Geofence {
   enabled: boolean;
@@ -39,7 +41,7 @@ export interface AutoEvent {
 }
 
 export type AutoResult =
-  | { ok: true; action: 'started' | 'ended' | 'discarded' }
+  | { ok: true; action: 'started' | 'resumed' | 'returning' | 'ended' | 'discarded' }
   | { ok: false; ignored: 'no-temple' | 'already-open' | 'not-open' | 'old-event' | 'no-devotee' };
 
 interface Dev {
@@ -79,6 +81,15 @@ export async function geofenceFor(userId: string): Promise<Geofence | null> {
  * point, no_return. Cheap, so it runs before any list that would otherwise show "Still in".
  */
 export async function closeStaleAuto(devoteeId?: string): Promise<void> {
+  // A return that has stood for the dwell time without the phone leaving again: the visit ends when it came back.
+  await pool.query(
+    `UPDATE devotee_visits
+        SET checked_out_at = returning_at, returning_at = NULL
+      WHERE auto AND checked_out_at IS NULL AND returning_at IS NOT NULL
+        AND returning_at <= NOW() - make_interval(mins => ${RETURN_DWELL_MINUTES})
+        AND ($1::uuid IS NULL OR devotee_id = $1::uuid)`,
+    [devoteeId ?? null]
+  );
   await pool.query(
     `UPDATE devotee_visits
         SET checked_out_at = (date_trunc('day', checked_in_at AT TIME ZONE ${TZ}) + interval '1 day' - interval '1 second') AT TIME ZONE ${TZ},
@@ -113,6 +124,13 @@ export async function applyAutoEvent(userId: string, ev: AutoEvent): Promise<Aut
     );
     const t = newest.rows[0]?.t as Date | null | undefined;
     if (t && at.getTime() <= t.getTime()) return { ok: false, ignored: 'old-event' };
+    // Back for less than the dwell time and out again: it is the same trip, not a new one.
+    const resumed = await pool.query(
+      `UPDATE devotee_visits SET returning_at = NULL, out_lat = NULL, out_lng = NULL, out_accuracy = NULL
+        WHERE devotee_id = $1 AND auto AND checked_out_at IS NULL AND returning_at IS NOT NULL`,
+      [dev.id]
+    );
+    if (resumed.rowCount) return { ok: true, action: 'resumed' };
     try {
       await pool.query(
         `INSERT INTO devotee_visits (devotee_id, branch, checked_in_at, in_lat, in_lng, in_accuracy, auto)
@@ -137,9 +155,12 @@ export async function applyAutoEvent(userId: string, ev: AutoEvent): Promise<Aut
     await pool.query(`DELETE FROM devotee_visits WHERE id = $1`, [v.id]);
     return { ok: true, action: 'discarded' };
   }
+  // Back: held for the dwell time (see closeStaleAuto). A repeat of the same return keeps the first one.
   await pool.query(
-    `UPDATE devotee_visits SET checked_out_at = $2, out_lat = $3, out_lng = $4, out_accuracy = $5 WHERE id = $1`,
+    `UPDATE devotee_visits
+        SET returning_at = COALESCE(returning_at, $2), out_lat = $3, out_lng = $4, out_accuracy = $5
+      WHERE id = $1`,
     [v.id, at, ev.lat, ev.lng, ev.accuracy]
   );
-  return { ok: true, action: 'ended' };
+  return { ok: true, action: 'returning' };
 }

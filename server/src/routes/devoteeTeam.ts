@@ -275,6 +275,112 @@ router.get('/devotees', async (req, res) => {
   }
 });
 
+const metres = (aLat: number, aLng: number, bLat: number, bLng: number) => {
+  const R = 6371000;
+  const rad = (x: number) => (x * Math.PI) / 180;
+  const h = Math.sin(rad(bLat - aLat) / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(rad(bLng - aLng) / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+};
+
+/** Where the phone last said it was, and whether that is inside the temple's circle. */
+async function liveOf(devoteeId: string, temple: { lat: number | null; lng: number | null; radius: number }) {
+  const r = await pool.query(`SELECT lat, lng, accuracy, recorded_at, received_at FROM devotee_locations WHERE devotee_id = $1`, [devoteeId]);
+  const l = r.rows[0] as { lat: number; lng: number; accuracy: number | null; recorded_at: string; received_at: string } | undefined;
+  if (!l) return null;
+  const away = temple.lat != null && temple.lng != null ? metres(l.lat, l.lng, temple.lat, temple.lng) : null;
+  return { ...l, metres_from_temple: away, inside: away == null ? null : away <= temple.radius };
+}
+
+// One devotee, end to end: who they are, where they are now, their visits (automatic check-in / check-out),
+// and everything they added - leads with their addresses, receipts and brick records.
+router.get('/devotees/:id/detail', async (req, res) => {
+  try {
+    const d = await devoteeInScope(req, String(req.params.id));
+    if (!d) return res.status(404).json({ error: 'That devotee is not on your list.' });
+    await closeStaleAuto();
+    const p = (
+      await pool.query(
+        `SELECT d.id, d.name, d.phone, d.code, d.email, d.branch, b.name AS branch_name, d.active, d.manages_branch, d.created_at,
+                d.user_id, (d.user_id IS NOT NULL) AS has_signed_in,
+                b.temple_lat AS lat, b.temple_lng AS lng, b.temple_radius_m AS radius
+           FROM devotees d JOIN branches b ON b.code = d.branch WHERE d.id = $1`,
+        [d.id]
+      )
+    ).rows[0];
+    const owner = p.user_id as string | null;
+    const [live, visits, leads, receipts, bricks, calls, device] = await Promise.all([
+      liveOf(d.id, { lat: p.lat, lng: p.lng, radius: p.radius }),
+      pool.query(
+        `SELECT id, checked_in_at, in_lat, in_lng, in_accuracy, checked_out_at, returning_at, out_lat, out_lng, out_accuracy, auto, no_return,
+                people_met, donations_amount::float8 AS donations_amount, progress
+           FROM devotee_visits WHERE devotee_id = $1 ORDER BY checked_in_at DESC LIMIT 100`,
+        [d.id]
+      ),
+      owner
+        ? pool.query(
+            `SELECT id, name, phone, alt_phone, email, status, priority, interest, address_line, area, city, pincode, landmark,
+                    latitude, longitude, notes, total_donated::float8 AS total_donated, created_at, last_contacted_at
+               FROM devotee_leads WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 500`,
+            [owner]
+          )
+        : { rows: [] },
+      owner
+        ? pool.query(
+            `SELECT id, donor_name, donor_mobile, seva_name, amount::float8 AS amount, payment_mode, receipt_number, paid_on, created_at
+               FROM devotee_receipts WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 200`,
+            [owner]
+          )
+        : { rows: [] },
+      owner
+        ? pool.query(
+            `SELECT id AS ref, donor_name, honoree_name, phone, amount::float8 AS amount, receipt_number, kind::text AS kind,
+                    status::text AS status, created_at
+               FROM seva_wall_items WHERE created_by = $1 ORDER BY created_at DESC LIMIT 200`,
+            [owner]
+          )
+        : { rows: [] },
+      owner
+        ? pool.query(
+            `SELECT COUNT(*)::int AS n, COALESCE(SUM(duration_seconds), 0)::int AS seconds FROM devotee_calls WHERE owner_id = $1`,
+            [owner]
+          )
+        : { rows: [{ n: 0, seconds: 0 }] },
+      owner
+        ? pool.query(`SELECT last_sync_at AS last_seen_at FROM app_devices WHERE user_id = $1 ORDER BY last_sync_at DESC NULLS LAST LIMIT 1`, [owner]).catch(() => ({ rows: [] }))
+        : { rows: [] },
+    ]);
+    const { user_id: _u, lat, lng, radius, ...profile } = p;
+    res.json({
+      devotee: profile,
+      temple: { lat, lng, radius_m: radius },
+      live,
+      checked_in: visits.rows.some((v: { checked_out_at: string | null }) => !v.checked_out_at),
+      last_seen_at: device.rows[0]?.last_seen_at ?? null,
+      visits: visits.rows,
+      leads: leads.rows,
+      receipts: receipts.rows,
+      bricks: bricks.rows,
+      calls: calls.rows[0],
+      maps_key: process.env.GOOGLE_MAPS_API_KEY?.trim() || null,
+      map_id: process.env.GOOGLE_MAPS_MAP_ID?.trim() || null,
+    });
+  } catch (err) {
+    fail(res, 'devotee-detail', err);
+  }
+});
+
+/** Just the live point, for the page to refresh every few seconds. */
+router.get('/devotees/:id/location', async (req, res) => {
+  try {
+    const d = await devoteeInScope(req, String(req.params.id));
+    if (!d) return res.status(404).json({ error: 'That devotee is not on your list.' });
+    const t = (await pool.query(`SELECT temple_lat AS lat, temple_lng AS lng, temple_radius_m AS radius FROM branches WHERE code = $1`, [d.branch])).rows[0];
+    res.json({ live: await liveOf(d.id, t), checked_in: !!(await pool.query(`SELECT 1 FROM devotee_visits WHERE devotee_id = $1 AND checked_out_at IS NULL`, [d.id])).rowCount });
+  } catch (err) {
+    fail(res, 'devotee-location', err);
+  }
+});
+
 router.post('/devotees', async (req, res) => {
   try {
     const name = String(req.body?.name ?? '').trim();

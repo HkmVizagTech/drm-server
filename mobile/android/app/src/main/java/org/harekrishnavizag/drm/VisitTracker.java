@@ -84,7 +84,7 @@ final class VisitTracker {
             PendingIntent pi = pending(app);
             client.removeGeofences(pi).addOnCompleteListener(t ->
                 client.addGeofences(req, pi)
-                    .addOnSuccessListener(v -> done.ok())
+                    .addOnSuccessListener(v -> { LocationPingWorker.schedule(app); done.ok(); })
                     .addOnFailureListener(e -> done.failed("The phone could not watch the temple: " + e.getMessage())));
         } catch (Exception e) {
             done.failed("The phone could not watch the temple: " + e.getMessage());
@@ -94,6 +94,7 @@ final class VisitTracker {
     static void stop(Context ctx) {
         Context app = ctx.getApplicationContext();
         new Store(app).clearFence();
+        LocationPingWorker.cancel(app);
         try {
             LocationServices.getGeofencingClient(app).removeGeofences(pending(app));
         } catch (Exception ignored) {
