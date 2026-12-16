@@ -30,6 +30,8 @@ interface Mine {
   share_url: string | null;
   /** The crate the printed brick is kept in, once the printer has put it away. */
   crate: string | null;
+  donated_on: string | null;
+  priority: "high" | "medium" | "low";
 }
 
 const KIND_WORDS: Record<Kind, string> = { brick: "Brick seva", square: "Square foot seva", mandir: "Mandir nirmana seva" };
@@ -111,6 +113,84 @@ function WhatsAppLink({ row, onShared }: { row: Mine; onShared: () => void }) {
   );
 }
 
+/** Correct the details of a brick the devotee added. Name to print and amount only while it is not printed. */
+function EditRecord({ row, onClose, onSaved }: { row: Mine; onClose: () => void; onSaved: () => void }) {
+  const notPrinted = row.status === "to_print" || row.status === "needs_reprint";
+  const [f, setF] = useState({
+    donor_name: row.donor_name ?? "",
+    phone: row.phone ?? "",
+    honoree_name: row.honoree_name ?? "",
+    amount: String(row.amount),
+    receipt_number: row.receipt_number ?? "",
+    donated_on: row.donated_on ?? "",
+    priority: row.priority,
+  });
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+  const phone = f.phone.replace(/\D/g, "").slice(-10);
+  const bad = {
+    donor: !f.donor_name.trim(),
+    phone: phone.length < 10,
+    name: notPrinted && !f.honoree_name.trim(),
+    amount: notPrinted && !(Number(f.amount) >= 1500),
+  };
+  async function save() {
+    setShown(true);
+    setError(null);
+    if (Object.values(bad).some(Boolean)) return;
+    setBusy(true);
+    try {
+      await apiClient.patch(`/api/seva-wall/mine/${row.ref}`, { ...f, phone });
+      toast.success("Saved");
+      onSaved();
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={`Edit - ${row.honoree_name ?? row.donor_name ?? "brick"}`} onClose={onClose}>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {!notPrinted && <p className="mb-3 text-sm text-ink-muted">This brick is already printed, so the name on it and the amount cannot change.</p>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Donor name" required error={shown && bad.donor ? "Enter the donor name." : undefined}>
+          <Input value={f.donor_name} onChange={(e) => set({ donor_name: e.target.value })} invalid={shown && bad.donor} />
+        </Field>
+        <Field label="Donor phone number" required error={shown && bad.phone ? "Enter the 10-digit number." : undefined}>
+          <Input inputMode="numeric" value={f.phone} onChange={(e) => set({ phone: e.target.value })} invalid={shown && bad.phone} />
+        </Field>
+        <Field label="Name to print" required={notPrinted} error={shown && bad.name ? "Enter the name to print." : undefined}>
+          <Input value={f.honoree_name} disabled={!notPrinted} onChange={(e) => set({ honoree_name: e.target.value })} invalid={shown && bad.name} />
+        </Field>
+        <Field label="Amount donated" error={shown && bad.amount ? "Enter 1500 or more." : undefined}>
+          <Input inputMode="numeric" value={f.amount} disabled={!notPrinted} onChange={(e) => set({ amount: e.target.value })} invalid={shown && bad.amount} />
+        </Field>
+        <Field label="Donation receipt no." hint="Optional">
+          <Input value={f.receipt_number} onChange={(e) => set({ receipt_number: e.target.value })} />
+        </Field>
+        <Field label="Donation date" hint="Optional">
+          <Input type="date" value={f.donated_on} onChange={(e) => set({ donated_on: e.target.value })} />
+        </Field>
+        <Field label="Priority" hint="High is printed first">
+          <Select value={f.priority} onChange={(v) => set({ priority: v as Mine["priority"] })} ariaLabel="Priority">
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </Select>
+        </Field>
+      </div>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button loading={busy} onClick={() => void save()}>Save changes</Button>
+      </div>
+    </Modal>
+  );
+}
+
 const EMPTY = { donor_name: "", phone: "", amount: "", receipt_number: "", donated_on: "", priority: "medium" };
 const NO_NAMES = [""];
 
@@ -130,6 +210,7 @@ export default function DevoteeAddRecordPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const uploadFor = useRef<string | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Mine | null>(null);
   async function onPicked(picked: File | undefined) {
     const ref = uploadFor.current;
     if (fileRef.current) fileRef.current.value = "";
@@ -302,15 +383,16 @@ export default function DevoteeAddRecordPage() {
           <Th>Status</Th>
           <Th>Crate</Th>
           <Th>WhatsApp</Th>
+          <Th>Edit</Th>
         </Thead>
         <Tbody>
           {mine === null ? (
             <tr>
-              <td colSpan={11} className="px-4 py-8 text-center text-sm text-ink-muted">Loading…</td>
+              <td colSpan={12} className="px-4 py-8 text-center text-sm text-ink-muted">Loading…</td>
             </tr>
           ) : shown_rows.length === 0 ? (
             <tr>
-              <td colSpan={11}>
+              <td colSpan={12}>
                 <EmptyState
                   icon="box"
                   title={mine.length === 0 ? "No records yet" : "Nothing here"}
@@ -361,12 +443,22 @@ export default function DevoteeAddRecordPage() {
                   <Td>
                     <WhatsAppLink row={r} onShared={() => void loadMine()} />
                   </Td>
+                  <Td>
+                    {r.status === "sent" ? (
+                      <span className="text-ink-faint">-</span>
+                    ) : (
+                      <Button size="sm" variant="secondary" icon="edit" onClick={() => setEditing(r)}>
+                        Edit
+                      </Button>
+                    )}
+                  </Td>
                 </tr>
               );
             })
           )}
         </Tbody>
       </TableShell>
+      {editing && <EditRecord row={editing} onClose={() => setEditing(null)} onSaved={() => void loadMine()} />}
     </div>
   );
 }

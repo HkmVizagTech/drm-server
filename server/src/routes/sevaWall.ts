@@ -749,6 +749,7 @@ router.get('/mine', allow('devotee'), requireFeature('bricks'), async (req, res)
     const r = await pool.query(
       `SELECT i.id AS ref, i.donor_name, i.honoree_name, i.phone, i.amount::float8 AS amount, i.receipt_number,
               i.kind::text AS kind, i.status::text AS status, i.created_at, i.share_token, i.crate,
+              to_char(i.donated_on, 'YYYY-MM-DD') AS donated_on, i.priority::text AS priority,
               pic.id AS picture_id, pic.r2_key, pic.uploaded_at AS picture_at
          FROM seva_wall_items i
          LEFT JOIN LATERAL (
@@ -798,6 +799,67 @@ router.post('/mine/:ref/shared', allow('devotee'), async (req, res) => {
   } catch (err) {
     console.error('seva-wall mine shared error:', (err as Error).message);
     res.status(500).json({ error: 'Could not save that.' });
+  }
+});
+
+// A devotee corrects the details of a brick they added. Until the brick is printed everything can change; once it is
+// printed (or approved) the name on the brick and the amount are fixed, but the donor's name, number, receipt and
+// date can still be corrected. Only their own, and not once the donor has been sent the picture.
+router.patch('/mine/:ref', allow('devotee'), requireFeature('bricks'), async (req, res) => {
+  try {
+    const ref = String(req.params.ref);
+    if (!UUID_RE.test(ref)) return res.status(404).json({ error: 'Record not found.' });
+    const cur = (
+      await pool.query(
+        `SELECT id, status::text AS status, kind::text AS kind, honoree_name, amount::float8 AS amount, receipt_number
+           FROM seva_wall_items WHERE id = $1 AND created_by = $2 AND donation_id IS NULL`,
+        [ref, req.user!.userId]
+      )
+    ).rows[0];
+    if (!cur) return res.status(404).json({ error: 'Record not found.' });
+    if (cur.status === 'sent') return res.status(409).json({ error: 'This brick has been sent to the donor, so it can no longer be edited.' });
+    const notPrinted = cur.status === 'to_print' || cur.status === 'needs_reprint';
+    const b = req.body ?? {};
+    const honoree = notPrinted ? String(b.honoree_name ?? '').trim() : String(cur.honoree_name ?? '');
+    const amountIn = notPrinted ? b.amount : cur.amount;
+    const cleaned = cleanRecord({
+      donor_name: b.donor_name,
+      honoree_name: honoree,
+      phone: b.phone,
+      amount: amountIn,
+      receipt_number: b.receipt_number,
+      kind: cur.kind,
+      priority: PRIORITIES.includes(String(b.priority) as never) ? b.priority : 'medium',
+      donated_on: b.donated_on,
+    });
+    if (!cleaned.record) {
+      const text = cleaned.error!;
+      return res.status(400).json({ error: text[0].toUpperCase() + text.slice(1) + '.' });
+    }
+    const r = cleaned.record;
+    if (notPrinted && !r.honoree_name) return res.status(400).json({ error: 'Enter the name to print on the brick.' });
+    if (r.receipt_number && r.receipt_number.toLowerCase() !== String(cur.receipt_number ?? '').toLowerCase()) {
+      const hit = await pool.query(
+        `SELECT 1 FROM donations WHERE lower(btrim(receipt_number)) = lower($1)
+         UNION ALL
+         SELECT 1 FROM seva_wall_items WHERE id <> $2 AND donation_id IS NULL AND lower(receipt_number) = lower($1)`,
+        [r.receipt_number, cur.id]
+      );
+      if (hit.rowCount) return res.status(409).json({ error: 'That receipt number is already in DRM.' });
+    }
+    await pool.query(
+      `UPDATE seva_wall_items
+          SET donor_name = $2, honoree_name = NULLIF($3, ''), phone = $4, amount = $5, receipt_number = NULLIF($6, ''),
+              donated_on = NULLIF($7, '')::date, priority = $8, updated_at = NOW()
+        WHERE id = $1`,
+      [cur.id, r.donor_name, r.honoree_name, r.phone, r.amount, r.receipt_number, r.donated_on, r.priority]
+    );
+    await logEvent(pool, cur.id, 'devotee_edited', req.user!.userId, 'Devotee edited the details');
+    res.json({ ok: true });
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') return res.status(409).json({ error: 'That receipt number is already on the wall.' });
+    console.error('seva-wall devotee edit error:', (err as Error).message);
+    res.status(500).json({ error: 'Could not save the changes.' });
   }
 });
 
