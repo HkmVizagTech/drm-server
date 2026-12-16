@@ -308,19 +308,19 @@ router.get('/devotees/:id/detail', async (req, res) => {
       )
     ).rows[0];
     const owner = p.user_id as string | null;
-    const [live, visits, leads, receipts, bricks, calls, device] = await Promise.all([
+    const [live, visits, leads, receipts, bricks, activities, device] = await Promise.all([
       liveOf(d.id, { lat: p.lat, lng: p.lng, radius: p.radius }),
       pool.query(
         `SELECT id, checked_in_at, in_lat, in_lng, in_accuracy, checked_out_at, returning_at, out_lat, out_lng, out_accuracy, auto, no_return,
                 people_met, donations_amount::float8 AS donations_amount, progress
-           FROM devotee_visits WHERE devotee_id = $1 ORDER BY checked_in_at DESC LIMIT 100`,
+           FROM devotee_visits WHERE devotee_id = $1 ORDER BY checked_in_at DESC LIMIT 400`,
         [d.id]
       ),
       owner
         ? pool.query(
             `SELECT id, name, phone, alt_phone, email, status, priority, interest, address_line, area, city, pincode, landmark,
                     latitude, longitude, notes, total_donated::float8 AS total_donated, created_at, last_contacted_at
-               FROM devotee_leads WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 500`,
+               FROM devotee_leads WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 1500`,
             [owner]
           )
         : { rows: [] },
@@ -341,10 +341,12 @@ router.get('/devotees/:id/detail', async (req, res) => {
         : { rows: [] },
       owner
         ? pool.query(
-            `SELECT COUNT(*)::int AS n, COALESCE(SUM(duration_seconds), 0)::int AS seconds FROM devotee_calls WHERE owner_id = $1`,
+            `SELECT a.id, a.lead_id, l.name AS lead_name, l.phone AS lead_phone, a.channel, a.outcome, a.note, a.amount::float8 AS amount, a.created_at
+               FROM devotee_lead_activities a JOIN devotee_leads l ON l.id = a.lead_id
+              WHERE a.owner_id = $1 ORDER BY a.created_at DESC LIMIT 1000`,
             [owner]
           )
-        : { rows: [{ n: 0, seconds: 0 }] },
+        : { rows: [] },
       owner
         ? pool.query(`SELECT last_sync_at AS last_seen_at FROM app_devices WHERE user_id = $1 ORDER BY last_sync_at DESC NULLS LAST LIMIT 1`, [owner]).catch(() => ({ rows: [] }))
         : { rows: [] },
@@ -360,7 +362,7 @@ router.get('/devotees/:id/detail', async (req, res) => {
       leads: leads.rows,
       receipts: receipts.rows,
       bricks: bricks.rows,
-      calls: calls.rows[0],
+      activities: activities.rows,
       maps_key: process.env.GOOGLE_MAPS_API_KEY?.trim() || null,
       map_id: process.env.GOOGLE_MAPS_MAP_ID?.trim() || null,
     });

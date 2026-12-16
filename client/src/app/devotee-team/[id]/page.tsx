@@ -9,10 +9,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api";
-import { clockTime, currency, dateTime, number, shortDate } from "@/lib/format";
+import { clockTime, currency, dateTime, istDateKey, number, shortDate } from "@/lib/format";
 import { duration, mapLink, visitSeconds } from "@/lib/devotee-team";
 import { leadMarker, loadGoogleMaps, mapIdOr, type GAdvancedMarker, type GMap, type MapsApi } from "@/lib/google-maps";
-import { Alert, Avatar, Badge, Card, CardHeader, EmptyState, Icon, StatTile, TableShell, Tabs, Tbody, Td, Th, Thead } from "@/components/ui";
+import { Alert, Avatar, Badge, Card, CardHeader, EmptyState, Icon, SegmentedControl, StatTile, TableShell, Tabs, Tbody, Td, Th, Thead } from "@/components/ui";
 
 interface Live {
   lat: number;
@@ -81,6 +81,17 @@ interface BrickRow {
   status: string;
   created_at: string;
 }
+interface ActivityRow {
+  id: string;
+  lead_id: string;
+  lead_name: string;
+  lead_phone: string;
+  channel: string | null;
+  outcome: string | null;
+  note: string | null;
+  amount: number | null;
+  created_at: string;
+}
 interface Detail {
   devotee: {
     id: string;
@@ -103,7 +114,7 @@ interface Detail {
   leads: LeadRow[];
   receipts: ReceiptRow[];
   bricks: BrickRow[];
-  calls: { n: number; seconds: number };
+  activities: ActivityRow[];
   maps_key: string | null;
   map_id: string | null;
 }
@@ -182,11 +193,158 @@ function LiveMap({ mapsKey, mapId, live, name, temple }: { mapsKey: string; mapI
   return <div ref={el} className="h-72 overflow-hidden rounded-card border border-line-soft bg-sunken sm:h-96" role="region" aria-label={`Where ${name} is now`} />;
 }
 
+const waLink = (phone: string) => `https://wa.me/91${phone.replace(/\D/g, "").slice(-10)}`;
+const dayLabel = (key: string) => new Date(`${key}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+
+/** Every day the devotee did something, newest first: trips out and back, the leads added that day (with number and
+ *  place), follow-ups, receipts and brick records. */
+function DayByDay({ d, now }: { d: Detail; now: number }) {
+  const [range, setRange] = useState<"7" | "30" | "all">("30");
+  type Day = { visits: VisitRow[]; leads: LeadRow[]; acts: ActivityRow[]; receipts: ReceiptRow[]; bricks: BrickRow[] };
+  const days = new Map<string, Day>();
+  const day = (iso: string | null) => {
+    const k = istDateKey(iso);
+    if (!k) return null;
+    let x = days.get(k);
+    if (!x) days.set(k, (x = { visits: [], leads: [], acts: [], receipts: [], bricks: [] }));
+    return x;
+  };
+  d.visits.forEach((v) => day(v.checked_in_at)?.visits.push(v));
+  d.leads.forEach((l) => day(l.created_at)?.leads.push(l));
+  d.activities.forEach((a) => day(a.created_at)?.acts.push(a));
+  d.receipts.forEach((r) => day(r.paid_on ?? r.created_at)?.receipts.push(r));
+  d.bricks.forEach((b) => day(b.created_at)?.bricks.push(b));
+  const cutoff = range === "all" ? "" : istDateKey(now - (Number(range) - 1) * 86400000);
+  const keys = [...days.keys()].filter((k) => !cutoff || k >= cutoff).sort().reverse();
+
+  return (
+    <div className="space-y-3">
+      <SegmentedControl
+        value={range}
+        onChange={(v) => setRange(v)}
+        options={[
+          { value: "7", label: "7 days" },
+          { value: "30", label: "30 days" },
+          { value: "all", label: "All" },
+        ]}
+      />
+      {keys.length === 0 && (
+        <Card>
+          <EmptyState icon="calendar" title="No activity in this period" message="Trips, leads, follow-ups and receipts appear here day by day." />
+        </Card>
+      )}
+      {keys.map((k) => {
+        const x = days.get(k)!;
+        return (
+          <Card key={k}>
+            <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <h3 className="text-base font-semibold text-ink">{dayLabel(k)}</h3>
+              <p className="text-sm text-ink-muted">
+                {x.visits.length} trip{x.visits.length === 1 ? "" : "s"} · {x.leads.length} lead{x.leads.length === 1 ? "" : "s"} added · {x.acts.length} follow-up{x.acts.length === 1 ? "" : "s"}
+                {x.receipts.length ? ` · ${x.receipts.length} receipt${x.receipts.length === 1 ? "" : "s"} (${currency(x.receipts.reduce((s, r) => s + r.amount, 0))})` : ""}
+                {x.bricks.length ? ` · ${x.bricks.length} brick record${x.bricks.length === 1 ? "" : "s"}` : ""}
+              </p>
+            </div>
+
+            {x.visits.length > 0 && (
+              <div className="mb-3">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Check-in / check-out</p>
+                <ul className="space-y-1 text-sm">
+                  {x.visits
+                    .slice()
+                    .sort((a, b) => a.checked_in_at.localeCompare(b.checked_in_at))
+                    .map((v) => (
+                      <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        <span className="tabular-nums">
+                          Out {clockTime(v.checked_in_at)} →{" "}
+                          {v.no_return ? "did not return" : v.checked_out_at ? `back ${clockTime(v.checked_out_at)}` : v.returning_at ? `back ${clockTime(v.returning_at)} (confirming)` : "still out"}
+                        </span>
+                        <span className="text-ink-muted">{duration(visitSeconds(v, now))}</span>
+                        {v.auto && <Badge tone="brand">Auto</Badge>}
+                        {mapLink(v.in_lat, v.in_lng) && (
+                          <a href={mapLink(v.in_lat, v.in_lng)!} target="_blank" rel="noreferrer" className="font-medium text-brand-700 hover:underline">Left from</a>
+                        )}
+                        {v.checked_out_at && !v.no_return && mapLink(v.out_lat, v.out_lng) && (
+                          <a href={mapLink(v.out_lat, v.out_lng)!} target="_blank" rel="noreferrer" className="font-medium text-brand-700 hover:underline">Back at</a>
+                        )}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
+
+            {x.leads.length > 0 && (
+              <div className="mb-3">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Leads added ({x.leads.length})</p>
+                <ul className="divide-y divide-line-soft text-sm">
+                  {x.leads.map((l) => (
+                    <li key={l.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 py-1.5">
+                      <span className="min-w-40 font-medium text-ink">{l.name}</span>
+                      <a href={waLink(l.phone)} target="_blank" rel="noreferrer" className="tabular-nums text-brand-700 hover:underline" title="Open WhatsApp">
+                        {l.phone}
+                      </a>
+                      <span className="min-w-0 flex-1 text-ink-muted [overflow-wrap:anywhere]">{addressOf(l) || "No address"}</span>
+                      {mapLink(l.latitude, l.longitude) && (
+                        <a href={mapLink(l.latitude, l.longitude)!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">
+                          <Icon name="mapPin" size={13} /> Location
+                        </a>
+                      )}
+                      <Badge tone="neutral">{l.status.replace(/_/g, " ")}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {x.acts.length > 0 && (
+              <div className="mb-3">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Follow-ups ({x.acts.length})</p>
+                <ul className="space-y-1 text-sm">
+                  {x.acts.map((a) => (
+                    <li key={a.id}>
+                      <span className="tabular-nums text-ink-muted">{clockTime(a.created_at)}</span>{" "}
+                      <span className="font-medium text-ink">{a.lead_name}</span>
+                      {a.channel ? ` · ${a.channel}` : ""}
+                      {a.outcome ? ` · ${a.outcome.replace(/_/g, " ")}` : ""}
+                      {a.amount ? ` · ${currency(a.amount)}` : ""}
+                      {a.note ? <span className="text-ink-muted"> - {a.note}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {(x.receipts.length > 0 || x.bricks.length > 0) && (
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Receipts and brick records</p>
+                <ul className="space-y-1 text-sm">
+                  {x.receipts.map((r) => (
+                    <li key={r.id}>
+                      Receipt {r.receipt_number || ""} · <span className="font-medium text-ink">{r.donor_name}</span> · {r.donor_mobile} · {currency(r.amount)}
+                      {r.seva_name ? ` · ${r.seva_name}` : ""}
+                    </li>
+                  ))}
+                  {x.bricks.map((b) => (
+                    <li key={b.ref}>
+                      Brick · <span className="font-medium text-ink">{b.donor_name || "-"}</span> · {b.phone || "-"} · {currency(b.amount)}
+                      {b.honoree_name ? ` · ${b.honoree_name}` : ""} · {BRICK_STATUS[b.status] ?? b.status}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function DevoteeDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState("visits");
+  const [tab, setTab] = useState("days");
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -321,19 +479,22 @@ export default function DevoteeDetailPage() {
         <StatTile label="Leads added" value={number(d.leads.length)} icon="users" />
         <StatTile label="Receipts raised" value={currency(receiptTotal)} sub={`${number(d.receipts.length)} receipts`} icon="receipt" />
         <StatTile label="Brick records" value={number(d.bricks.length)} sub={currency(brickTotal)} icon="box" />
-        <StatTile label="Calls" value={number(d.calls.n)} sub={duration(d.calls.seconds)} icon="phone" />
+        <StatTile label="Follow-ups" value={number(d.activities.length)} sub="Calls, WhatsApp, visits" icon="phone" />
       </div>
 
       <Tabs
         value={tab}
         onChange={setTab}
         items={[
+          { key: "days", label: "Day by day", icon: "calendar" as const },
           { key: "visits", label: `Check-in / out (${d.visits.length})`, icon: "mapPin" as const },
           { key: "leads", label: `Leads (${d.leads.length})`, icon: "users" as const },
           { key: "receipts", label: `Receipts (${d.receipts.length})`, icon: "receipt" as const },
           { key: "bricks", label: `Bricks (${d.bricks.length})`, icon: "box" as const },
         ]}
       />
+
+      {tab === "days" && <DayByDay d={d} now={now} />}
 
       {tab === "visits" && (
         <Card padded={false} className="overflow-hidden">
@@ -412,7 +573,7 @@ export default function DevoteeDetailPage() {
                   <tr key={l.id}>
                     <Td className="font-medium text-ink">{l.name}</Td>
                     <Td className="tabular-nums">
-                      {l.phone}
+                      <a href={waLink(l.phone)} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">{l.phone}</a>
                       {l.alt_phone ? <span className="block text-xs text-ink-muted">{l.alt_phone}</span> : null}
                     </Td>
                     <Td className="max-w-sm [overflow-wrap:anywhere]">

@@ -36,6 +36,9 @@ export function PermissionPrompt() {
   const [busy, setBusy] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const autoOpened = useRef(false);
+  // "Allow everything": goes through what is still off, one at a time, each at most twice.
+  const [guided, setGuided] = useState(false);
+  const attempts = useRef<Record<string, number>>({});
 
   const refresh = useCallback(async () => {
     const p = phone();
@@ -152,12 +155,27 @@ export function PermissionPrompt() {
           const after = await p!.requestPermissions();
           setInfo(after);
           if (after.permissions?.notify === false) {
-            setHint("Open Notifications and switch them on for DRM.");
-            await p!.openAppSettings();
+            setHint("Switch on notifications for DRM.");
+            await (p!.openNotificationSettings ? p!.openNotificationSettings() : p!.openAppSettings());
           }
         },
       });
     }
+  }
+
+  if (info && perms.battery === false) {
+    items.push({
+      key: "battery",
+      icon: "power",
+      title: "Keep DRM running",
+      why: "So your phone does not put DRM to sleep, and your visits and location keep reporting when the app is closed.",
+      how: "Choose Allow (or Unrestricted) for DRM.",
+      ok: false,
+      turnOn: async () => {
+        setHint("Choose Allow (or Unrestricted) for DRM.");
+        await p!.openBatterySettings();
+      },
+    });
   }
 
   const todo = items.filter((i) => !i.ok);
@@ -181,7 +199,35 @@ export function PermissionPrompt() {
     }
   }, [todo.length]);
 
-  if (!inApp() || !open || items.length === 0) return null;
+  // Guided mode: when nothing is being asked, take the next item that is still off.
+  useEffect(() => {
+    if (!guided || busy || !open || document.visibilityState !== "visible") return;
+    const next = todo.find((i) => (attempts.current[i.key] ?? 0) < 2);
+    if (!next) {
+      setGuided(false);
+      return;
+    }
+    attempts.current[next.key] = (attempts.current[next.key] ?? 0) + 1;
+    void run(next);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!inApp() || items.length === 0) return null;
+
+  // Closed with something still off: a bar stays at the bottom so it is one tap away, not forgotten.
+  if (!open) {
+    if (todo.length === 0) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="fixed inset-x-3 bottom-20 z-40 flex items-center gap-2 rounded-card bg-amber-500 px-4 py-3 text-left text-[0.875rem] font-semibold text-white shadow-lg"
+      >
+        <Icon name="alert" size={18} />
+        <span className="flex-1">{todo.length} setting{todo.length === 1 ? " is" : "s are"} off - tap to turn on</span>
+        <Icon name="chevronRight" size={16} />
+      </button>
+    );
+  }
 
   async function run(it: Item) {
     setHint(null);
@@ -196,6 +242,8 @@ export function PermissionPrompt() {
         // The settings page would not open; the hint above says what to do.
       }
     } finally {
+      // Give a settings page time to open before the next step, so two do not stack.
+      if (guided) await new Promise((r) => setTimeout(r, 800));
       setBusy(null);
       void refresh();
     }
@@ -214,9 +262,22 @@ export function PermissionPrompt() {
       <div className="space-y-3">
         <p className="text-[0.875rem] text-ink-soft">
           {todo.length
-            ? "DRM needs a few things allowed on this phone. Tap Turn on and choose Allow."
+            ? "DRM needs a few things allowed on this phone. Tap Allow everything and choose Allow each time. Where your phone needs it, the right settings page opens by itself."
             : "Everything DRM needs is on. Thank you!"}
         </p>
+        {todo.length > 1 && (
+          <Button
+            size="lg"
+            className="w-full"
+            loading={guided}
+            onClick={() => {
+              attempts.current = {};
+              setGuided(true);
+            }}
+          >
+            Allow everything
+          </Button>
+        )}
         <ul className="space-y-2.5">
           {items.map((it) => (
             <li key={it.key} className={`flex items-start gap-3 rounded-card border p-3 ${it.ok ? "border-line-soft bg-sunken/50" : "border-brand-200 bg-brand-50/60"}`}>

@@ -61,6 +61,8 @@ interface DrmPhonePlugin {
   openAllFilesSettings(): Promise<void>;
   openBatterySettings(): Promise<void>;
   openAppSettings(): Promise<void>;
+  /** The app's notification settings page. App 1.2.0 and later; missing before. */
+  openNotificationSettings?(): Promise<void>;
   /** Added in app 1.0.4. */
   keepScreenOn?(o: { on: boolean }): Promise<void>;
   /** Added in app 1.0.6: WhatsApp on this number's chat with a file attached, for the user to send. */

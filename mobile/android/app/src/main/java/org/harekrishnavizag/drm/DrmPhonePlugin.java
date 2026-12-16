@@ -298,6 +298,14 @@ public class DrmPhonePlugin extends Plugin {
         call.resolve();
     }
 
+    /** The app's own notification settings page, so a devotee can switch notifications on in one tap. */
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+        open(i, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getContext().getPackageName())));
+        call.resolve();
+    }
+
     @PluginMethod
     public void openAppSettings(PluginCall call) {
         open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getContext().getPackageName())), null);
