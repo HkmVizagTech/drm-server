@@ -28,6 +28,7 @@
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import pool from '../db/pool';
+import { fileReceiptOnWall } from './sevaWall';
 import { authenticate } from '../middleware/auth';
 import { APP_TIMEZONE } from '../bootTimezone';
 import { STATUSES, logActivity, parseActivity, parseLead } from '../services/devoteeLeads';
@@ -607,6 +608,7 @@ async function issueAndAnswer(res: Response, owner: string, id: string, created:
     });
   }
   const leadId = await fileOnLead(owner, row, out.receiptNumber);
+  await fileReceiptOnWall(row, out.receiptNumber);
   const saved = (await pool.query(`SELECT ${RECEIPT_COLS} FROM devotee_receipts r WHERE r.id = $1`, [id])).rows[0];
   res.status(created ? 201 : 200).json({ ...saved, receiptNumber: out.receiptNumber, lead_id: leadId });
 }

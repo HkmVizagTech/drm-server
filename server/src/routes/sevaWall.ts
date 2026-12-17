@@ -613,6 +613,57 @@ export async function duplicateOf(q: Db, r: NewRecord, opts: { againstDonations:
   return null;
 }
 
+/**
+ * A receipt a devotee raised for a brick, square-foot or mandir seva goes on the wall too, under that
+ * devotee - so it shows in Bricks to print and in their own portal, like one the office added.
+ * The name to print is the receipt's "on the name of", else the donor's. Safe to repeat: a receipt
+ * already on the wall (or already a donation in DRM) is left alone. Never throws: the receipt is
+ * already numbered by DCC. Returns what happened, for the backfill's report.
+ */
+export async function fileReceiptOnWall(
+  r: { owner_id: string; seva_name: string | null; donor_name: string; donor_mobile: string; on_name_of: string | null;
+       amount: number | string; paid_on: string | Date | null },
+  receiptNumber: string
+): Promise<'added' | 'not_wall' | 'duplicate' | 'error'> {
+  try {
+    const kind = kindOf(r.seva_name ?? '');
+    if (!kind) return 'not_wall';
+    const paid = r.paid_on instanceof Date ? r.paid_on.toISOString().slice(0, 10) : String(r.paid_on ?? '').slice(0, 10);
+    const cleaned = cleanRecord({
+      donor_name: r.donor_name,
+      honoree_name: (r.on_name_of ?? '').trim() || r.donor_name,
+      phone: r.donor_mobile,
+      amount: r.amount,
+      receipt_number: receiptNumber,
+      kind,
+      priority: 'medium',
+      donated_on: paid,
+    });
+    if (!cleaned.record) return 'not_wall';
+    const conn = await pool.connect();
+    try {
+      await conn.query('BEGIN');
+      if (await duplicateOf(conn, cleaned.record, { againstDonations: false })) {
+        await conn.query('ROLLBACK');
+        return 'duplicate';
+      }
+      const ref = await insertRecord(conn, cleaned.record, r.owner_id);
+      await logEvent(conn, ref, 'devotee_receipt', undefined, `From the devotee's receipt ${receiptNumber}`);
+      await conn.query('COMMIT');
+      return 'added';
+    } catch (e) {
+      await conn.query('ROLLBACK').catch(() => undefined);
+      if ((e as { code?: string }).code === '23505') return 'duplicate';
+      throw e;
+    } finally {
+      conn.release();
+    }
+  } catch (e) {
+    console.error('sevaWall.fileReceiptOnWall failed (non-fatal):', (e as Error).message);
+    return 'error';
+  }
+}
+
 /** The sign-in account of a devotee chosen by an admin, so a brick can be filed under them ("Added by", and in
     their own portal, which lists the bricks whose created_by is their account). A devotee who has not signed in yet
     has no account: it is made here, exactly as the first WhatsApp sign-in would make it, and that sign-in reuses it.
