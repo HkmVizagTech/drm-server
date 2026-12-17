@@ -489,7 +489,7 @@ async function sessionState(session: SessionRow, me: string) {
       ),
       pool.query(
         `SELECT a.id, a.kind, a.disposition, a.connected, a.note, a.occurred_at, a.created_at, a.direction,
-                a.from_value, a.to_value, u.name AS user_name, d.label AS disposition_label
+                a.from_value, a.to_value, a.number_called, u.name AS user_name, d.label AS disposition_label
            FROM lead_activities a
            LEFT JOIN users u ON u.id = a.user_id
            LEFT JOIN crm_dispositions d ON d.slug = a.disposition

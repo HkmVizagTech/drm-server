@@ -1954,7 +1954,7 @@ export async function upsertLead(
   const phone = normalizePhone(input.phone);
   if (!phone) throw Object.assign(new Error('Enter a mobile number.'), { status: 400 });
 
-  const person = await pool.query(`SELECT id, name, email FROM people WHERE right(regexp_replace(phone,'\\D','','g'), 10) = $1 LIMIT 1`, [phone]);
+  const person = await pool.query(`SELECT id, name, email, alt_phone FROM people WHERE right(regexp_replace(phone,'\\D','','g'), 10) = $1 LIMIT 1`, [phone]);
   const personId = person.rows[0]?.id ?? null;
 
   const result = await pool.query(
@@ -1988,7 +1988,7 @@ export async function upsertLead(
     [
       phone,
       str(input.name) ?? person.rows[0]?.name ?? null,
-      str(input.alt_phone, 15),
+      str(input.alt_phone, 15) ?? person.rows[0]?.alt_phone ?? null,
       str(input.email) ?? person.rows[0]?.email ?? null,
       str(input.city, 120),
       personId,
@@ -2448,6 +2448,15 @@ router.put('/leads/:id', async (req, res) => {
     );
 
     const lead = result.rows[0];
+    // A caller who learns the donor's other number is teaching the donor record too, so the
+    // admin's Edit screen and every later lead show it. Only fills an empty one.
+    if (altPhone && lead?.person_id) {
+      await pool.query(
+        `UPDATE people SET alt_phone = $2, updated_at = NOW()
+          WHERE id = $1 AND alt_phone IS NULL AND right(regexp_replace(phone,'\\D','','g'), 10) <> $2`,
+        [lead.person_id, altPhone]
+      ).catch(() => undefined);
+    }
     if (newPhone) {
       await pool.query(
         `INSERT INTO lead_activities (lead_id, user_id, kind, from_value, to_value, note)
@@ -2577,11 +2586,16 @@ export async function logCallForLead(
       : null;
     const activeSession = session?.rows[0]?.id ?? null;
 
+    // Which of the donor's numbers this call was on, when it was not the main one: the caller
+    // tried the other number because the first did not work, and the history should say so.
+    const dialled = normalizePhone(b.number_called);
+    const calledNumber = dialled && lead.rows[0].phone && dialled !== lead.rows[0].phone ? dialled : null;
+
     const activity = await client.query(
       `INSERT INTO lead_activities
          (lead_id, user_id, kind, direction, disposition, connected, duration_seconds,
-          source, provider_call_id, recording_url, note, occurred_at, undo_payload, session_id)
-       VALUES ($1,$2,'call',COALESCE($3,'outbound'),$4,$5,$6,COALESCE($7,'manual'),$8,$9,$10,COALESCE($11::timestamptz, NOW()),$12::jsonb,$13::uuid)
+          source, provider_call_id, recording_url, note, occurred_at, undo_payload, session_id, number_called)
+       VALUES ($1,$2,'call',COALESCE($3,'outbound'),$4,$5,$6,COALESCE($7,'manual'),$8,$9,$10,COALESCE($11::timestamptz, NOW()),$12::jsonb,$13::uuid,$14::text)
        RETURNING *`,
       [
         leadId,
@@ -2597,6 +2611,7 @@ export async function logCallForLead(
         asDate(b.occurred_at),
         JSON.stringify(lead.rows[0]),
         activeSession,
+        calledNumber,
       ]
     );
 

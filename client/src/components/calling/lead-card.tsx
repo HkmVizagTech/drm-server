@@ -69,7 +69,10 @@ export function nearlyGaveLine(ng: NonNullable<CallLead["nearly_gave"]>): string
 }
 
 function activityLine(a: RecentActivity): string {
-  if (a.kind === "call") return a.disposition_label ?? a.disposition ?? "Called";
+  if (a.kind === "call") {
+    const what = a.disposition_label ?? a.disposition ?? "Called";
+    return a.number_called ? `${what} · on other number ${formatPhone(a.number_called)}` : what;
+  }
   if (a.kind === "status_change") return `Moved to ${a.to_value?.replace(/_/g, " ") ?? "a new stage"}`;
   if (a.kind === "follow_up") return a.to_value ? `Follow-up on ${shortDate(a.to_value)}` : "Follow-up removed";
   if (a.kind === "reminder") return a.to_value ? `Promise for ${shortDate(a.to_value)}` : "Promise added";
@@ -209,10 +212,23 @@ export function LeadCard({
             WhatsApp
           </a>
           {lead.alt_phone && (
-            <a href={telHref(lead.alt_phone)} data-lead-id={lead.id} onClick={() => onDial?.("alt")} className={TILE}>
-              <Icon name="phone" size={21} />
-              <span className="tabular-nums">Other number</span>
-            </a>
+            <>
+              <a href={telHref(lead.alt_phone)} data-lead-id={lead.id} onClick={() => onDial?.("alt")} className={TILE}>
+                <Icon name="phone" size={21} />
+                <span>Call other number</span>
+                <span className="tabular-nums font-normal text-ink-muted">{formatPhone(lead.alt_phone)}</span>
+              </a>
+              <a
+                href={whatsappHref(lead.alt_phone)}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => onDial?.("whatsapp")}
+                className={TILE}
+              >
+                <Icon name="message" size={21} />
+                <span>WhatsApp other</span>
+              </a>
+            </>
           )}
           {!isTouch && (
             <button type="button" onClick={() => void copy()} className={TILE} aria-label={copied ? "Copied" : "Copy number (C)"}>

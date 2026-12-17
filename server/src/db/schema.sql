@@ -3773,3 +3773,12 @@ ALTER TABLE devotee_visits ADD COLUMN IF NOT EXISTS returning_at TIMESTAMPTZ;
 
 -- A second number for a donor, when they say they have another. Added by an admin or a caller on the donor profile.
 ALTER TABLE people ADD COLUMN IF NOT EXISTS alt_phone VARCHAR(10);
+
+-- Which number a call was made on, when it was the donor's other number rather than the main
+-- one. Null means the main number. The phone app's own record (phone_calls.phone) is separate.
+ALTER TABLE lead_activities ADD COLUMN IF NOT EXISTS number_called VARCHAR(15);
+
+-- Donors who already had an alternative number: give it to their calling lead once.
+UPDATE leads l SET alt_phone = p.alt_phone
+  FROM people p
+ WHERE l.person_id = p.id AND l.alt_phone IS NULL AND p.alt_phone IS NOT NULL AND p.alt_phone <> l.phone;

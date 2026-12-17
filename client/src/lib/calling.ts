@@ -292,6 +292,8 @@ export interface RecentActivity {
   user_name: string | null;
   from_value: string | null;
   to_value: string | null;
+  /** The donor's other number, when the call was made on it. */
+  number_called?: string | null;
   /**
    * inbound | outbound | missed, for a call. GET /leads/:id carries it; a
    * run's recent_activities does not, so the call screen fills it in from

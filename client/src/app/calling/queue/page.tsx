@@ -596,6 +596,8 @@ function CallScreen({
         }>(`/api/crm/leads/${lead.id}/call`, {
           ...form.payload(),
           disposition: d.slug,
+          // The caller used the donor's other number, because the main one did not work.
+          number_called: dialledHere?.via === "alt" ? lead.alt_phone ?? undefined : undefined,
           // They rang us. Left out for an ordinary call, which the server
           // records as outbound.
           direction: inbound ? "inbound" : undefined,

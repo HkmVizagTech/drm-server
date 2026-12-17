@@ -491,6 +491,20 @@ const COLUMNS = `name, phone, email, address, pan, roles, date_of_birth, anniver
   prasadam_door, prasadam_house, prasadam_street, prasadam_area,
   prasadam_city, prasadam_state, prasadam_pincode, prasadam_country`;
 
+/**
+ * The donor's other number also goes onto their calling lead, so the caller sees it beside the
+ * main number and the phone app matches a call on it to this donor. Clearing it on the donor is
+ * left alone on the lead: a caller may have added that number there themselves.
+ */
+async function syncAltToLeads(personId: string, alt: string | null): Promise<void> {
+  if (!alt) return;
+  await pool.query(
+    `UPDATE leads SET alt_phone = $2, updated_at = NOW()
+      WHERE person_id = $1 AND phone <> $2 AND alt_phone IS DISTINCT FROM $2`,
+    [personId, alt]
+  ).catch((e) => console.error('people.syncAltToLeads error:', e));
+}
+
 const COLUMN_LIST = COLUMNS.split(',').map((c) => c.trim()).filter(Boolean);
 
 // Create person
@@ -508,6 +522,7 @@ router.post('/', async (req, res) => {
     );
     if (alt.value) {
       const withAlt = await pool.query(`UPDATE people SET alt_phone = $2 WHERE id = $1 RETURNING *`, [result.rows[0].id, alt.value]);
+      await syncAltToLeads(result.rows[0].id, alt.value);
       return res.status(201).json(withAlt.rows[0]);
     }
     res.status(201).json(result.rows[0]);
@@ -550,6 +565,7 @@ router.put('/:id', async (req, res) => {
     if (alt.value !== undefined) {
       const saved = await pool.query(`UPDATE people SET alt_phone = $2 WHERE id = $1 RETURNING alt_phone`, [req.params.id, alt.value]);
       result.rows[0].alt_phone = saved.rows[0]?.alt_phone ?? null;
+      await syncAltToLeads(String(req.params.id), alt.value);
     }
 
     // Send the correction out to the sites. Deliberately not awaited: the
