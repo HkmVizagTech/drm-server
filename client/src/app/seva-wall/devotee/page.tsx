@@ -10,7 +10,7 @@ import { currency, shortDate } from "@/lib/format";
 import { Alert, Badge, Button, EmptyState, Field, Input, Modal, SegmentedControl, Select, TableShell, Tbody, Td, Th, Thead } from "@/components/ui";
 import { NamesField, fitNames } from "@/components/seva-wall/names-field";
 import { toast } from "@/components/toast";
-import { WHATSAPP_PATH, digitsOf, moreBricks, thanksMessage } from "@/components/seva-wall/wall-table";
+import { WHATSAPP_PATH, digitsOf, thanksMessage } from "@/components/seva-wall/wall-table";
 
 type Kind = "brick" | "square" | "mandir";
 interface Mine {
@@ -394,12 +394,7 @@ export default function DevoteeAddRecordPage() {
                   </Td>
                   <Td>{r.donor_name || "-"}</Td>
                   <Td className="tabular-nums">{r.phone || "-"}</Td>
-                  <Td>
-                    {r.honoree_name || <span className="text-ink-faint">-</span>}
-                    {moreBricks(r.amount) > 0 && (
-                      <span className="mt-0.5 block text-xs font-medium text-amber-700">+{moreBricks(r.amount)} more brick{moreBricks(r.amount) === 1 ? "" : "s"} - names to come</span>
-                    )}
-                  </Td>
+                  <Td>{r.honoree_name || <span className="text-ink-faint">-</span>}</Td>
                   <Td>{KIND_WORDS[r.kind]}</Td>
                   <Td align="right">{currency(r.amount)}</Td>
                   <Td>{r.receipt_number || "-"}</Td>
