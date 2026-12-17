@@ -65,6 +65,7 @@ interface Person {
   name_alt_source?: string | null;
   name_conflict_at?: string | null;
   name_edited_at?: string | null;
+  alt_phone?: string | null;
   // How the last correction travelled, and whether it reached the sites.
   profile_source?: string | null;
   push_status?: string | null;
@@ -418,6 +419,7 @@ export default function PersonProfilePage({ params }: PageProps<"/people/[id]">)
           <CardHeader title="Donor details" icon="user" />
           <div className="grid gap-4 sm:grid-cols-3">
             <Detail label="Mobile Number">{person.phone}</Detail>
+            {person.alt_phone && <Detail label="Alternative number">{person.alt_phone}</Detail>}
             <Detail label="E-mail ID">{person.email || "—"}</Detail>
             <Detail label="PAN Number">{person.pan || "—"}</Detail>
             <Detail label="Date of birth">{shortDate(person.date_of_birth)}</Detail>
@@ -863,6 +865,7 @@ function EditProfileModal({ person, onClose, onSaved }: { person: Person; onClos
   const [form, setForm] = useState({
     name: person.name,
     phone: person.phone,
+    alt_phone: person.alt_phone || "",
     email: person.email || "",
     pan: person.pan || "",
     date_of_birth: person.date_of_birth?.slice(0, 10) || "",
@@ -983,6 +986,9 @@ function EditProfileModal({ person, onClose, onSaved }: { person: Person; onClos
         <div className="grid gap-3 sm:grid-cols-2">
           {field("Name", form.name, (v) => setForm({ ...form, name: v }), { wide: true })}
           {field("Mobile Number", form.phone, (v) => setForm({ ...form, phone: v }))}
+          {field("Alternative number", form.alt_phone, (v) => setForm({ ...form, alt_phone: v.replace(/\D/g, "").slice(0, 10) }), {
+            hint: "Optional - add it when the donor gives another number",
+          })}
           {field("E-mail ID", form.email, (v) => setForm({ ...form, email: v }), { type: "email" })}
           {field("PAN Number", form.pan, (v) => setForm({ ...form, pan: v.toUpperCase() }), {
             placeholder: "ABCDE1234F",

@@ -3770,3 +3770,6 @@ CREATE TABLE IF NOT EXISTS devotee_locations (
    is closed only if the phone is still inside then. returning_at is when it came back; it is cleared if the phone
    leaves again within the 10 minutes (the same visit goes on), and when the visit is closed. */
 ALTER TABLE devotee_visits ADD COLUMN IF NOT EXISTS returning_at TIMESTAMPTZ;
+
+-- A second number for a donor, when they say they have another. Added by an admin or a caller on the donor profile.
+ALTER TABLE people ADD COLUMN IF NOT EXISTS alt_phone VARCHAR(10);

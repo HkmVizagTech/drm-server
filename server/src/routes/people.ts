@@ -58,7 +58,7 @@ function buildPeopleFilters(q: Record<string, unknown>): PeopleFilters {
     idx++;
   }
   if (search) {
-    conditions.push(`(p.name ILIKE $${idx} OR p.phone ILIKE $${idx} OR p.email ILIKE $${idx})`);
+    conditions.push(`(p.name ILIKE $${idx} OR p.phone ILIKE $${idx} OR p.alt_phone ILIKE $${idx} OR p.email ILIKE $${idx})`);
     values.push(`%${search}%`);
     idx++;
   }
@@ -475,6 +475,16 @@ function readPersonBody(b: Record<string, unknown>, partial: boolean): PersonBod
   };
 }
 
+/** The donor's second number: undefined when the form did not send one (leave it as it is), null to clear it, or 10 digits. */
+function altPhoneOf(b: Record<string, unknown>, phone: string | null): { value?: string | null; error?: string } {
+  if (!('alt_phone' in b)) return {};
+  const digits = String(b.alt_phone ?? '').replace(/\D/g, '').slice(-10);
+  if (!digits) return { value: null };
+  if (digits.length !== 10) return { error: 'Enter the alternative number as 10 digits, or leave it empty.' };
+  if (digits === phone) return { error: 'The alternative number is the same as the mobile number.' };
+  return { value: digits };
+}
+
 const COLUMNS = `name, phone, email, address, pan, roles, date_of_birth, anniversary_date, prasadam_address,
   address_door, address_house, address_street, address_area,
   address_city, address_state, address_pincode, address_country,
@@ -488,12 +498,18 @@ router.post('/', async (req, res) => {
   const parsed = readPersonBody(req.body ?? {}, false);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
 
+  const alt = altPhoneOf(req.body ?? {}, parsed.values[1] as string | null);
+  if (alt.error) return res.status(400).json({ error: alt.error });
   const placeholders = parsed.values.map((_, i) => `$${i + 1}`).join(', ');
   try {
     const result = await pool.query(
       `INSERT INTO people (${COLUMNS}) VALUES (${placeholders}) RETURNING *`,
       parsed.values
     );
+    if (alt.value) {
+      const withAlt = await pool.query(`UPDATE people SET alt_phone = $2 WHERE id = $1 RETURNING *`, [result.rows[0].id, alt.value]);
+      return res.status(201).json(withAlt.rows[0]);
+    }
     res.status(201).json(result.rows[0]);
   } catch (err) {
     if ((err as { code?: string }).code === '23505') {
@@ -511,6 +527,8 @@ router.put('/:id', async (req, res) => {
 
   const assignments = COLUMN_LIST.map((c, i) => `${c} = $${i + 1}`).join(', ');
   const idIdx = parsed.values.length + 1;
+  const alt = altPhoneOf(req.body ?? {}, parsed.values[1] as string | null);
+  if (alt.error) return res.status(400).json({ error: alt.error });
 
   try {
     // A name typed here is a human's decision, and the screen says so
@@ -529,6 +547,10 @@ router.put('/:id', async (req, res) => {
       [...parsed.values, req.params.id, renamed]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Person not found' });
+    if (alt.value !== undefined) {
+      const saved = await pool.query(`UPDATE people SET alt_phone = $2 WHERE id = $1 RETURNING alt_phone`, [req.params.id, alt.value]);
+      result.rows[0].alt_phone = saved.rows[0]?.alt_phone ?? null;
+    }
 
     // Send the correction out to the sites. Deliberately not awaited: the
     // admin has finished and should not watch a spinner while two Mongo
