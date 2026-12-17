@@ -121,6 +121,20 @@ interface Response {
   counts: Partial<Record<"to_print" | "needs_reprint" | "uploaded" | "to_call" | "called" | "failed" | "sent" | "due" | "questions", number>>;
 }
 
+/** One brick is Rs 1,500. A donor who gave for several has one name here; the rest are still to come. */
+export const moreBricks = (amount: number | string | null | undefined) =>
+  Math.max(0, Math.floor(Number(amount ?? 0) / 1500) - 1);
+
+function MoreBricks({ amount }: { amount: number | string | null | undefined }) {
+  const n = moreBricks(amount);
+  if (!n) return null;
+  return (
+    <Badge tone="warn">
+      +{n} more brick{n === 1 ? "" : "s"} · names to come
+    </Badge>
+  );
+}
+
 const KIND_LABEL: Record<Kind, string> = {
   brick: "Brick seva",
   square: "Square foot seva",
@@ -1199,6 +1213,7 @@ export default function WallTable({ view }: { view: WallView }) {
           {view !== "print" && r.honoree_name && <p className="mt-0.5 text-[0.8125rem] text-ink-muted">For {r.honoree_name}</p>}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             <Badge tone="brand">{KIND_LABEL[r.kind]}</Badge>
+            <MoreBricks amount={r.amount} />
             {showMoney && r.amount != null && <span className="text-[0.875rem] font-semibold tabular-nums text-ink">{currency(r.amount)}</span>}
             <span className="text-[0.8125rem] text-ink-muted">
               {view === "print" && isPrinter ? `waiting ${waiting(r.donated_at)}` : shortDate(r.donated_at)}
@@ -1586,6 +1601,7 @@ export default function WallTable({ view }: { view: WallView }) {
                   )}
                   <Td className="font-medium text-ink">
                     {view === "print" ? printName(r) : r.donor_name || "-"}
+                    <span className="ml-2 align-middle"><MoreBricks amount={r.amount} /></span>
                     {r.origin === "manual" && (
                       <span className="ml-2 align-middle">
                         <AddedBy row={r} isAdmin={isAdmin} onChanged={() => void load()} />

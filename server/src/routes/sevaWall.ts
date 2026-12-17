@@ -698,7 +698,7 @@ export async function insertRecord(q: Db, r: NewRecord, userId: string | null) {
 }
 
 /** One brick is WALL_MIN_AMOUNT; a donor can give for several, each with its own name to print. */
-const MAX_NAMES = 10;
+const MAX_NAMES = 100;
 export function namesAllowed(amount: number): number {
   return Math.max(1, Math.min(MAX_NAMES, Math.floor(amount / WALL_MIN_AMOUNT)));
 }

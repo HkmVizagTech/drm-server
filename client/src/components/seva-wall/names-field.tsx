@@ -6,7 +6,7 @@
 import { Button, Field, Input } from "@/components/ui";
 
 export const BRICK_AMOUNT = 1500;
-export const MAX_NAMES = 10;
+export const MAX_NAMES = 100;
 
 /** How many names this amount allows (at least one). */
 export const namesAllowed = (amount: number) =>
