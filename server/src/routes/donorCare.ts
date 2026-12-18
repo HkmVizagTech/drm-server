@@ -46,6 +46,8 @@ async function scope(req: Request, res: Response, run: unknown): Promise<{ list:
 const sourceOf = (q: Record<string, unknown>) => ({
   site: String(q.site ?? '').trim().toLowerCase() || undefined,
   page: String(q.page ?? '').trim().toLowerCase() || undefined,
+  min: Number(q.min) > 0 ? Number(q.min) : undefined,
+  max: Number(q.max) > 0 ? Number(q.max) : undefined,
 });
 
 const LIST_LABEL: Record<CareList, string> = { held: 'Meta held back', stopped: 'Stopped giving', gave_once: 'Gave once' };

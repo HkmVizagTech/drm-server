@@ -28,6 +28,7 @@ import {
   EmptyState,
   Modal,
   PageHeader,
+  Input,
   SearchInput,
   Select,
   Skeleton,
@@ -163,6 +164,15 @@ export default function DonorCarePage() {
   // Where the donor's last gift came from: a site, and a page on it ("none" / "/" = not recorded).
   const [site, setSite] = useState("");
   const [page, setPage] = useState("");
+  // What the donor has given in all, in rupees: typed freely, applied half a second after typing stops.
+  const [minDraft, setMinDraft] = useState("");
+  const [maxDraft, setMaxDraft] = useState("");
+  const [min, setMin] = useState("");
+  const [max, setMax] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => { setMin(minDraft.replace(/\D/g, "")); setMax(maxDraft.replace(/\D/g, "")); }, 500);
+    return () => clearTimeout(t);
+  }, [minDraft, maxDraft]);
   const [data, setData] = useState<ListData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -203,11 +213,13 @@ export default function DonorCarePage() {
     if (run) sp.set("run", run);
     if (site) sp.set("site", site);
     if (page) sp.set("page", page);
+    if (min) sp.set("min", min);
+    if (max) sp.set("max", max);
     apiClient
       .get<{ lists: Record<List, Counts> }>(`/api/donor-care/summary?${sp.toString()}`)
       .then((r) => setSummary(r.lists))
       .catch(() => undefined);
-  }, [run, runs, site, page]);
+  }, [run, runs, site, page, min, max]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
   const params = useCallback(
@@ -216,9 +228,11 @@ export default function DonorCarePage() {
       if (list === "held" && run) sp.set("run", run);
       if (site) sp.set("site", site);
       if (page) sp.set("page", page);
+      if (min) sp.set("min", min);
+      if (max) sp.set("max", max);
       return sp.toString();
     },
-    [list, run, site, page]
+    [list, run, site, page, min, max]
   );
 
   const load = useCallback(() => {
@@ -302,6 +316,8 @@ export default function DonorCarePage() {
     setQ("");
     setSite("");
     setPage("");
+    setMinDraft("");
+    setMaxDraft("");
     setData(null);
   };
 
@@ -399,6 +415,11 @@ export default function DonorCarePage() {
               page={page}
               onChange={(s, p) => { setSite(s); setPage(p); }}
             />
+            <div className="flex items-center gap-1.5">
+              <Input inputMode="numeric" value={minDraft} onChange={(e) => setMinDraft(e.target.value)} placeholder="Given from Rs" aria-label="Given at least, in rupees" className="w-36" />
+              <span className="text-ink-muted">to</span>
+              <Input inputMode="numeric" value={maxDraft} onChange={(e) => setMaxDraft(e.target.value)} placeholder="up to Rs" aria-label="Given at most, in rupees" className="w-32" />
+            </div>
             <span className="flex-1" />
             <Button variant="secondary" icon="download" loading={exporting} disabled={!data?.donors} onClick={exportCsv}>
               Download all
@@ -411,8 +432,8 @@ export default function DonorCarePage() {
         ) : data.rows.length === 0 ? (
           <EmptyState
             icon="users"
-            title={q || site || page ? "No one matches" : tab === "to_call" ? "Everyone here has been called" : "No one here"}
-            message={q || site || page ? "Try another name, number or source." : tab === "later" ? "Call-backs you set appear here until their day." : tab === "done" ? "Donors you finish with appear here." : ""}
+            title={q || site || page || min || max ? "No one matches" : tab === "to_call" ? "Everyone here has been called" : "No one here"}
+            message={q || site || page || min || max ? "Try another name, number, source or amount." : tab === "later" ? "Call-backs you set appear here until their day." : tab === "done" ? "Donors you finish with appear here." : ""}
           />
         ) : (
           <div className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>

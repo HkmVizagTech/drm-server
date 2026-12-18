@@ -140,13 +140,17 @@ const FROM_DONATIONS_PAGE = `EXISTS (
 )`;
 
 /** Narrow a list to the donors whose last gift came from one site and/or page. */
-export interface SourceFilter { site?: string; page?: string }
+/** min / max are on what the donor has given in all (the Given column), in rupees. */
+export interface SourceFilter { site?: string; page?: string; min?: number; max?: number }
 function filterSql(f: SourceFilter): string {
   const parts: string[] = [];
   // Inlined, so both the counts and the rows can use it whatever their parameters - which is why only these
   // characters are let through (no quote can reach the SQL).
   if (f.site && /^[a-z0-9_-]{1,20}$/.test(f.site)) parts.push(f.site === 'none' ? `r.last_site IS NULL` : `r.last_site = '${f.site}'`);
   if (f.page && /^\/[a-z0-9_\-./]{0,119}$/.test(f.page)) parts.push(f.page === '/' ? `r.last_page IS NULL` : `r.last_page = '${f.page}'`);
+  // Numbers only, so they can be inlined like the two above.
+  if (typeof f.min === 'number' && Number.isFinite(f.min) && f.min > 0) parts.push(`r.total >= ${Math.floor(f.min)}`);
+  if (typeof f.max === 'number' && Number.isFinite(f.max) && f.max > 0) parts.push(`r.total <= ${Math.floor(f.max)}`);
   return parts.length ? `AND ${parts.join(' AND ')}` : '';
 }
 
