@@ -29,9 +29,13 @@ router.use(authenticate);
 const SITES = `('hkmv','annadan')`;
 const TODAY = `(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 
-/** Donors who gave through either site. live_* leaves out test donors and gifts hidden from DRM. */
+/** Only donors who have given this much in all are on the birthdays screen. */
+const MIN_GIVEN = 2000;
+
+/** Donors who gave through either site and Rs 2,000 or more in all. live_* leaves out test donors and gifts hidden from DRM. */
 const SITE_DONORS = `live_people p
-  WHERE EXISTS (SELECT 1 FROM live_donations d WHERE d.person_id = p.id AND d.source_site IN ${SITES})`;
+  WHERE EXISTS (SELECT 1 FROM live_donations d WHERE d.person_id = p.id AND d.source_site IN ${SITES})
+    AND (SELECT COALESCE(SUM(d.amount), 0) FROM live_donations d WHERE d.person_id = p.id) >= ${MIN_GIVEN}`;
 
 /** Birthdays shown after they have passed, so a caller can follow up a donor who has not given yet. */
 const DAYS_BACK = 3;
