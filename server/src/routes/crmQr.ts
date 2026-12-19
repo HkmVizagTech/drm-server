@@ -1166,13 +1166,11 @@ export async function issueReceiptForPayment(paymentRowId: string): Promise<void
       // It arrived by UPI through a Razorpay QR. Saying so keeps the site's own
       // books honest about how the money came in.
       paymentMode: 'upi',
-      // The UTR when Razorpay sent one - it is what the donor sees on their
-      // phone and what the bank statement shows - else the payment id. The
-      // Razorpay id itself goes in its own field, so the site has both.
-      referenceNo:
-        p.raw?.payload?.payment?.entity?.acquirer_data?.rrn ||
-        p.raw?.payload?.payment?.entity?.acquirer_data?.upi_transaction_id ||
-        p.payment_id,
+      // The Razorpay payment id, not the UTR. The sites hand this reference to DCC as
+      // the transaction id (Annadan sends it as is, HKM prefers the payment id), so DCC
+      // holds one id per QR payment and it is the same on both sites. The UTR stays on
+      // the QR payment in DRM.
+      referenceNo: p.payment_id,
       gatewayPaymentId: p.payment_id,
       paymentDate: new Date(p.received_at).toISOString(),
       sevaName: chosenSeva?.name || p.purpose || p.qr_purpose || undefined,
