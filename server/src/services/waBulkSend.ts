@@ -8,7 +8,7 @@
 //
 // HOW IT SENDS
 // The list is kept in wa_bulk_recipients, so a send survives a restart or a deploy: whatever is still 'pending'
-// is sent when the server comes back (resumeBulkSends). Many messages are in flight at once (WA_BULK_CONCURRENCY, 25),
+// is sent when the server comes back (resumeBulkSends). Many messages are in flight at once (WA_BULK_CONCURRENCY, 25 unless set, up to 150),
 // and the header picture goes as a public link when storage has one, so nothing is uploaded per message.
 // Numbers that asked to stop WhatsApp messages, or are marked do-not-call, are left off when the list is made.
 // When the last 25 messages all fail, the send pauses itself with the reason - a template Meta paused or a
@@ -35,7 +35,7 @@ export const BULK_MAX = 20000;
 const BATCH = 200;
 const CAMPAIGN_CHUNK = 400;
 const STOP_AFTER_FAILS = 25;
-const concurrency = () => Math.min(50, Math.max(1, Number(process.env.WA_BULK_CONCURRENCY) || 25));
+const concurrency = () => Math.min(150, Math.max(1, Number(process.env.WA_BULK_CONCURRENCY) || 25));
 
 export interface BulkRecipientInput { phone: string; name?: string | null; params?: string[] }
 export interface BulkFile { bytes: Buffer; mime: string; filename: string }

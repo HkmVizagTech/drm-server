@@ -49,6 +49,11 @@ const guess = (headers: string[], re: RegExp) => headers.findIndex((h) => re.tes
 function Progress({ s }: { s: Send }) {
   const done = s.sent + s.failed;
   const pct = s.total ? Math.round((done / s.total) * 100) : 0;
+  // Speed since the send started (a pause in between makes it read a little low); only once there is something to go on.
+  const mins = s.status === "sending" && s.started_at ? (Date.now() - new Date(s.started_at).getTime()) / 60000 : 0;
+  const perMin = mins >= 1 && done >= 20 ? Math.round(done / mins) : 0;
+  const leftMin = perMin && s.pending ? Math.ceil(s.pending / perMin) : 0;
+  const pace = perMin ? { perMin, left: leftMin >= 60 ? `${Math.floor(leftMin / 60)} h ${leftMin % 60} min` : `${leftMin} min` } : null;
   return (
     <div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-surface-sunken">
@@ -56,6 +61,7 @@ function Progress({ s }: { s: Send }) {
       </div>
       <p className="mt-1 text-xs text-ink-muted">
         {number(s.sent)} sent · {number(s.failed)} failed · {number(s.pending)} to go · of {number(s.total)}
+        {pace && ` · about ${number(pace.perMin)} a minute, ${pace.left} left`}
       </p>
     </div>
   );

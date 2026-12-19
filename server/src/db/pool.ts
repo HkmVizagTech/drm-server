@@ -49,6 +49,8 @@ types.setTypeParser(DATE_OID, (value: string) => value);
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
+  // A big WhatsApp send keeps many messages in flight and writes each result; DB_POOL_MAX gives it the room.
+  max: Math.min(60, Math.max(10, Number(process.env.DB_POOL_MAX) || 10)),
   ssl: process.env.NODE_ENV === 'production' || process.env.DB_SSL === '1' ? { rejectUnauthorized: false } : false,
   // DB_READ_ONLY=1 makes Postgres itself refuse every write on this connection: for looking at a real
   // database from a laptop. Never set on the live server.

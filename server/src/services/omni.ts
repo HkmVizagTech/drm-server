@@ -18,12 +18,16 @@ const plus = (to: string) => `+${to.replace(/\D/g, '')}`;
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-// Omni allows 120 calls a minute per key. Calls are paced inside this process: sending keeps up to 110 a minute,
-// delivery-status polling (low priority) only the first 50, so a big send is never starved by the tick poller.
+// Omni allows a number of calls a minute per key (120 on Pay as you go, 300 Growth, 1,000 Scale, more when their
+// staff raise it). Calls are paced inside this process: sending keeps up to OMNIO_RATE_PER_MIN a minute (110 unless
+// set - set it to about 90% of the key's limit), delivery-status polling (low priority) only a tenth of that (at least
+// 50), so a big send is never starved by the tick poller.
 // A 429 waits for Retry-After and tries again rather than failing the message.
 const stamps: number[] = [];
+const ratePerMin = () => Math.min(20000, Math.max(20, Math.floor(Number(process.env.OMNIO_RATE_PER_MIN)) || 110));
 async function acquire(low: boolean): Promise<void> {
-  const limit = low ? 50 : 110;
+  const rate = ratePerMin();
+  const limit = low ? Math.min(rate, Math.max(50, Math.round(rate / 10))) : rate;
   for (;;) {
     const now = Date.now();
     while (stamps.length && now - stamps[0] > 60_000) stamps.shift();
