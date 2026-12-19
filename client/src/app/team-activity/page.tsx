@@ -105,6 +105,12 @@ interface Lifetime {
   totals: { raised: number; verified: number; awaiting: number; credits: number };
 }
 
+interface Monthly {
+  month: string;
+  callers: { user_id: string; name: string; active: boolean; raised: number; verified: number; awaiting: number; credits: number; days_with_credits: number }[];
+  totals: { raised: number; verified: number; awaiting: number; credits: number };
+}
+
 /** How the money was raised, in words a person reading the report would use. */
 const KIND_LABEL: Record<Credit["kind"], string> = {
   qr: "QR shared",
@@ -207,6 +213,14 @@ export default function TeamActivityPage() {
   useEffect(() => {
     apiClient.get<Lifetime>("/api/crm/team-activity/lifetime").then(setLife).catch(() => undefined);
   }, []);
+
+  const [month, setMonth] = useState(istToday().slice(0, 7));
+  const [monthly, setMonthly] = useState<Monthly | null>(null);
+  useEffect(() => {
+    if (!/^\d{4}-\d{2}$/.test(month)) return;
+    setMonthly(null);
+    apiClient.get<Monthly>(`/api/crm/team-activity/monthly?month=${month}`).then(setMonthly).catch(() => undefined);
+  }, [month]);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -480,6 +494,52 @@ export default function TeamActivityPage() {
           </Tbody>
         )}
       </TableShell>
+      <div className="mt-6">
+        <div className="mb-2 flex flex-wrap items-center gap-3">
+          <h2 className="text-sm font-semibold text-ink">
+            Monthly donations by caller{" "}
+            {monthly && (
+              <span className="font-normal text-ink-muted">
+                {currency(monthly.totals.raised)} in {number(monthly.totals.credits)} credits
+              </span>
+            )}
+          </h2>
+          <Input type="month" value={month} max={istToday().slice(0, 7)} onChange={(e) => setMonth(e.target.value)} className="w-44" />
+        </div>
+        {monthly && monthly.callers.length === 0 ? (
+          <p className="text-sm text-ink-muted">No donations were credited to any caller in this month.</p>
+        ) : (
+          <TableShell>
+            <Thead>
+              <Th>Caller</Th>
+              <Th align="right">Donations brought</Th>
+              <Th align="right">Verified</Th>
+              <Th align="right">Not checked yet</Th>
+              <Th align="right">Credits</Th>
+              <Th align="right">Days with a credit</Th>
+            </Thead>
+            {monthly ? (
+              <Tbody>
+                {monthly.callers.map((c) => (
+                  <tr key={c.user_id}>
+                    <Td className="font-medium text-ink">
+                      {c.name}
+                      {!c.active && <span className="ml-2 text-2xs text-ink-faint">inactive</span>}
+                    </Td>
+                    <Td align="right" className="font-semibold text-ink">{currency(c.raised)}</Td>
+                    <Td align="right">{currency(c.verified)}</Td>
+                    <Td align="right">{currency(c.awaiting)}</Td>
+                    <Td align="right">{number(c.credits)}</Td>
+                    <Td align="right">{number(c.days_with_credits)}</Td>
+                  </tr>
+                ))}
+              </Tbody>
+            ) : (
+              <SkeletonRows cols={6} rows={3} />
+            )}
+          </TableShell>
+        )}
+      </div>
       {life && life.callers.length > 0 && (
         <div className="mt-6">
           <h2 className="mb-2 text-sm font-semibold text-ink">

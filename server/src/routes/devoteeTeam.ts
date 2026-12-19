@@ -348,7 +348,7 @@ router.get('/devotees/:id/detail', async (req, res) => {
           )
         : { rows: [] },
       owner
-        ? pool.query(`SELECT last_sync_at AS last_seen_at FROM app_devices WHERE user_id = $1 ORDER BY last_sync_at DESC NULLS LAST LIMIT 1`, [owner]).catch(() => ({ rows: [] }))
+        ? pool.query(`SELECT last_sync_at AS last_seen_at, app_version FROM app_devices WHERE user_id = $1 ORDER BY last_sync_at DESC NULLS LAST LIMIT 1`, [owner]).catch(() => ({ rows: [] }))
         : { rows: [] },
     ]);
     const { user_id: _u, lat, lng, radius, ...profile } = p;
@@ -358,6 +358,7 @@ router.get('/devotees/:id/detail', async (req, res) => {
       live,
       checked_in: visits.rows.some((v: { checked_out_at: string | null }) => !v.checked_out_at),
       last_seen_at: device.rows[0]?.last_seen_at ?? null,
+      app_version: device.rows[0]?.app_version ?? null,
       visits: visits.rows,
       leads: leads.rows,
       receipts: receipts.rows,

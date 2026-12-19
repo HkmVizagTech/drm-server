@@ -110,6 +110,7 @@ interface Detail {
   live: Live | null;
   checked_in: boolean;
   last_seen_at: string | null;
+  app_version: string | null;
   visits: VisitRow[];
   leads: LeadRow[];
   receipts: ReceiptRow[];
@@ -193,6 +194,27 @@ function LiveMap({ mapsKey, mapId, live, name, temple }: { mapsKey: string; mapI
   return <div ref={el} className="h-72 overflow-hidden rounded-card border border-line-soft bg-sunken sm:h-96" role="region" aria-label={`Where ${name} is now`} />;
 }
 
+/** A trip still "open" after this long is not a real trip: the phone stopped reporting (off, no signal, app closed). */
+const STALE_TRIP_MS = 16 * 3600 * 1000;
+type TripView = { text: string; tone: "good" | "info" | "warn" | "neutral"; away: string };
+function tripView(v: VisitRow, now: number): TripView {
+  if (v.no_return) return { text: "Did not come back", tone: "neutral", away: "-" };
+  if (v.checked_out_at) return { text: `Back at ${clockTime(v.checked_out_at)}`, tone: "good", away: duration(visitSeconds(v, now)) };
+  if (now - new Date(v.checked_in_at).getTime() > STALE_TRIP_MS) return { text: "No return recorded (phone stopped reporting)", tone: "warn", away: "-" };
+  if (v.returning_at) return { text: `Back near the temple ${clockTime(v.returning_at)}, confirming`, tone: "info", away: duration(visitSeconds(v, now)) };
+  return { text: "Out now", tone: "good", away: duration(visitSeconds(v, now)) };
+}
+/** Live location arrives from app 1.2.0 onwards; say plainly what is missing so the admin knows what to ask the devotee. */
+function locationWhy(d: Detail): string {
+  const v = d.app_version;
+  const [maj = 0, min = 0] = (v ?? "").split(".").map((x) => parseInt(x, 10) || 0);
+  if (!d.devotee.has_signed_in && !v) return "This devotee has not linked the DRM app yet. Ask them to install it and sign in.";
+  if (!v) return "No phone is linked to this devotee. Ask them to install the DRM app and sign in.";
+  if (maj < 1 || (maj === 1 && min < 2)) return `Their DRM app is an old version (${v}) that cannot share location. Ask them to install the latest DRM app (1.2.0 or newer), sign in again, and allow location all the time.`;
+  return "The app is up to date, but no location has arrived yet. Ask them to open the DRM app once and allow location all the time.";
+}
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
 const waLink = (phone: string) => `https://wa.me/91${phone.replace(/\D/g, "").slice(-10)}`;
 const dayLabel = (key: string) => new Date(`${key}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
@@ -230,7 +252,7 @@ function DayByDay({ d, now }: { d: Detail; now: number }) {
       />
       {keys.length === 0 && (
         <Card>
-          <EmptyState icon="calendar" title="No activity in this period" message="Trips, leads, follow-ups and receipts appear here day by day." />
+          <EmptyState icon="calendar" title="Nothing in this period" message="Each day the devotee goes out, adds a lead or raises a receipt will show here." />
         </Card>
       )}
       {keys.map((k) => {
@@ -240,42 +262,50 @@ function DayByDay({ d, now }: { d: Detail; now: number }) {
             <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
               <h3 className="text-base font-semibold text-ink">{dayLabel(k)}</h3>
               <p className="text-sm text-ink-muted">
-                {x.visits.length} trip{x.visits.length === 1 ? "" : "s"} · {x.leads.length} lead{x.leads.length === 1 ? "" : "s"} added · {x.acts.length} follow-up{x.acts.length === 1 ? "" : "s"}
-                {x.receipts.length ? ` · ${x.receipts.length} receipt${x.receipts.length === 1 ? "" : "s"} (${currency(x.receipts.reduce((s, r) => s + r.amount, 0))})` : ""}
-                {x.bricks.length ? ` · ${x.bricks.length} brick record${x.bricks.length === 1 ? "" : "s"}` : ""}
+                {[
+                  x.visits.length ? `Went out ${plural(x.visits.length, "time")}` : "",
+                  x.leads.length ? `Added ${plural(x.leads.length, "new lead")}` : "",
+                  x.acts.length ? `${plural(x.acts.length, "follow-up")} done` : "",
+                  x.receipts.length ? `${plural(x.receipts.length, "receipt")} (${currency(x.receipts.reduce((t, r) => t + r.amount, 0))})` : "",
+                  x.bricks.length ? plural(x.bricks.length, "brick record") : "",
+                ].filter(Boolean).join(" · ")}
               </p>
             </div>
 
             {x.visits.length > 0 && (
               <div className="mb-3">
-                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Check-in / check-out</p>
-                <ul className="space-y-1 text-sm">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Trips outside the temple</p>
+                <ul className="space-y-1.5 text-sm">
                   {x.visits
                     .slice()
                     .sort((a, b) => a.checked_in_at.localeCompare(b.checked_in_at))
-                    .map((v) => (
-                      <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                        <span className="tabular-nums">
-                          Out {clockTime(v.checked_in_at)} →{" "}
-                          {v.no_return ? "did not return" : v.checked_out_at ? `back ${clockTime(v.checked_out_at)}` : v.returning_at ? `back ${clockTime(v.returning_at)} (confirming)` : "still out"}
-                        </span>
-                        <span className="text-ink-muted">{duration(visitSeconds(v, now))}</span>
-                        {v.auto && <Badge tone="brand">Auto</Badge>}
-                        {mapLink(v.in_lat, v.in_lng) && (
-                          <a href={mapLink(v.in_lat, v.in_lng)!} target="_blank" rel="noreferrer" className="font-medium text-brand-700 hover:underline">Left from</a>
-                        )}
-                        {v.checked_out_at && !v.no_return && mapLink(v.out_lat, v.out_lng) && (
-                          <a href={mapLink(v.out_lat, v.out_lng)!} target="_blank" rel="noreferrer" className="font-medium text-brand-700 hover:underline">Back at</a>
-                        )}
-                      </li>
-                    ))}
+                    .map((v) => {
+                      const t = tripView(v, now);
+                      return (
+                        <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                          <span className="tabular-nums">Left at <span className="font-medium text-ink">{clockTime(v.checked_in_at)}</span></span>
+                          <Badge tone={t.tone}>{t.text}</Badge>
+                          {t.away !== "-" && <span className="text-ink-muted">{t.away} away</span>}
+                          {mapLink(v.in_lat, v.in_lng) && (
+                            <a href={mapLink(v.in_lat, v.in_lng)!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">
+                              <Icon name="mapPin" size={13} /> Where they left
+                            </a>
+                          )}
+                          {v.checked_out_at && !v.no_return && mapLink(v.out_lat, v.out_lng) && (
+                            <a href={mapLink(v.out_lat, v.out_lng)!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">
+                              <Icon name="mapPin" size={13} /> Where they came back
+                            </a>
+                          )}
+                        </li>
+                      );
+                    })}
                 </ul>
               </div>
             )}
 
             {x.leads.length > 0 && (
               <div className="mb-3">
-                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Leads added ({x.leads.length})</p>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">New leads added ({x.leads.length})</p>
                 <ul className="divide-y divide-line-soft text-sm">
                   {x.leads.map((l) => (
                     <li key={l.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 py-1.5">
@@ -298,7 +328,7 @@ function DayByDay({ d, now }: { d: Detail; now: number }) {
 
             {x.acts.length > 0 && (
               <div className="mb-3">
-                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Follow-ups ({x.acts.length})</p>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Follow-ups done ({x.acts.length})</p>
                 <ul className="space-y-1 text-sm">
                   {x.acts.map((a) => (
                     <li key={a.id}>
@@ -445,7 +475,7 @@ export default function DevoteeDetailPage() {
               {d.maps_key ? <LiveMap mapsKey={d.maps_key} mapId={d.map_id} live={d.live} name={p.name} temple={d.temple} /> : null}
             </div>
           ) : (
-            <EmptyState icon="mapPin" title="No location yet" message="The devotee's phone reports its location through the DRM app once it is linked and location is allowed all the time." />
+            <EmptyState icon="mapPin" title="No location yet" message={locationWhy(d)} />
           )}
         </Card>
 
@@ -487,7 +517,7 @@ export default function DevoteeDetailPage() {
         onChange={setTab}
         items={[
           { key: "days", label: "Day by day", icon: "calendar" as const },
-          { key: "visits", label: `Check-in / out (${d.visits.length})`, icon: "mapPin" as const },
+          { key: "visits", label: `Trips (${d.visits.length})`, icon: "mapPin" as const },
           { key: "leads", label: `Leads (${d.leads.length})`, icon: "users" as const },
           { key: "receipts", label: `Receipts (${d.receipts.length})`, icon: "receipt" as const },
           { key: "bricks", label: `Bricks (${d.bricks.length})`, icon: "box" as const },
@@ -501,18 +531,18 @@ export default function DevoteeDetailPage() {
           <TableShell>
             <Thead>
               <Th>Date</Th>
-              <Th>Left the temple (check-in)</Th>
-              <Th>Back (check-out)</Th>
-              <Th align="right">Time out</Th>
+              <Th>Left the temple</Th>
+              <Th>Came back</Th>
+              <Th align="right">Time away</Th>
               <Th align="right">People met</Th>
               <Th align="right">Collected</Th>
-              <Th>Where</Th>
+              <Th>Map</Th>
             </Thead>
             <Tbody>
               {d.visits.length === 0 ? (
                 <tr>
                   <Td colSpan={7}>
-                    <EmptyState icon="mapPin" title="No trips yet" message="Each time the phone leaves the temple circle and comes back it is recorded here." />
+                    <EmptyState icon="mapPin" title="No trips yet" message="Each time the devotee goes out of the temple and returns, it is recorded here automatically." />
                   </Td>
                 </tr>
               ) : (
@@ -523,21 +553,21 @@ export default function DevoteeDetailPage() {
                     </Td>
                     <Td className="whitespace-nowrap tabular-nums">{clockTime(v.checked_in_at)}</Td>
                     <Td className="whitespace-nowrap tabular-nums">
-                      {v.no_return ? <span className="text-ink-muted">did not return</span> : v.checked_out_at ? clockTime(v.checked_out_at) : v.returning_at ? <Badge tone="info" dot>Back {clockTime(v.returning_at)} - confirming</Badge> : <Badge tone="good" dot>Still out</Badge>}
+                      {(() => { const t = tripView(v, now); return v.checked_out_at && !v.no_return ? clockTime(v.checked_out_at) : <Badge tone={t.tone} dot>{t.text}</Badge>; })()}
                     </Td>
-                    <Td align="right" className="whitespace-nowrap tabular-nums">{duration(visitSeconds(v, now))}</Td>
+                    <Td align="right" className="whitespace-nowrap tabular-nums">{tripView(v, now).away}</Td>
                     <Td align="right" className="tabular-nums">{number(v.people_met)}</Td>
                     <Td align="right" className="tabular-nums">{currency(v.donations_amount)}</Td>
                     <Td>
                       <span className="flex flex-wrap gap-x-3">
                         {mapLink(v.in_lat, v.in_lng) && (
                           <a href={mapLink(v.in_lat, v.in_lng)!} target="_blank" rel="noreferrer" className="text-[0.8125rem] font-medium text-brand-700 hover:underline">
-                            <Icon name="mapPin" size={13} /> Left
+                            <Icon name="mapPin" size={13} /> Where they left
                           </a>
                         )}
                         {v.checked_out_at && !v.no_return && mapLink(v.out_lat, v.out_lng) && (
                           <a href={mapLink(v.out_lat, v.out_lng)!} target="_blank" rel="noreferrer" className="text-[0.8125rem] font-medium text-brand-700 hover:underline">
-                            <Icon name="mapPin" size={13} /> Back
+                            <Icon name="mapPin" size={13} /> Where they came back
                           </a>
                         )}
                       </span>
