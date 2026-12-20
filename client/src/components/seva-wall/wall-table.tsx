@@ -71,6 +71,10 @@ interface Row {
   amount?: number;
   receipt_number?: string | null;
   kind: Kind;
+  /** A brick whose seva was the Golden brick seva. */
+  golden?: boolean;
+  /** When the record was added to DRM. */
+  added_at?: string;
   donated_at: string;
   priority: Priority;
   status: Status;
@@ -126,6 +130,8 @@ const KIND_LABEL: Record<Kind, string> = {
   square: "Square foot seva",
   mandir: "Mandir nirmana seva",
 };
+/** The seva as the table names it: a golden brick says so. */
+const kindName = (r: { kind: Kind; golden?: boolean }) => (r.golden ? "Golden brick seva" : KIND_LABEL[r.kind]);
 // Where a donor is invited to give again: the campaign page for the seva they gave to. Mandir nirmana has
 // no page of its own yet, so its message carries no link.
 const KIND_LINK: Partial<Record<Kind, string>> = {
@@ -796,6 +802,11 @@ export default function WallTable({ view }: { view: WallView }) {
   const [donated, setDonated] = useSessionState(`wall:${view}:donated`, "");
   const [doFrom, setDoFrom] = useSessionState(`wall:${view}:doFrom`, "");
   const [doTo, setDoTo] = useSessionState(`wall:${view}:doTo`, "");
+  // The day the record was added to DRM (shown on every row), and the order: "" the table's own, "new" or "old".
+  const [added, setAdded] = useSessionState(`wall:${view}:added`, "");
+  const [adFrom, setAdFrom] = useSessionState(`wall:${view}:adFrom`, "");
+  const [adTo, setAdTo] = useSessionState(`wall:${view}:adTo`, "");
+  const [sort, setSort] = useSessionState(`wall:${view}:sort`, "");
   // "": every brick; "any": only bricks a devotee added; otherwise one devotee's id.
   const [devotee, setDevotee] = useSessionState(`wall:${view}:devotee`, "");
   // A notification opens this page as /seva-wall?search=<phone>, so the brick it is
@@ -858,6 +869,10 @@ export default function WallTable({ view }: { view: WallView }) {
       const dRange = uploadedRange(donated, doFrom, doTo);
       if (dRange.from) qs.set("donated_from", dRange.from);
       if (dRange.to) qs.set("donated_to", dRange.to);
+      const aRange = uploadedRange(added, adFrom, adTo);
+      if (aRange.from) qs.set("added_from", aRange.from);
+      if (aRange.to) qs.set("added_to", aRange.to);
+      if (sort) qs.set("sort", sort);
       try {
         setData(await apiClient.get<Response>(`/api/seva-wall?${qs}`, { signal }));
         setError(null);
@@ -866,7 +881,7 @@ export default function WallTable({ view }: { view: WallView }) {
         setError((e as Error).message);
       }
     },
-    [role, allowed, view, stage, kind, priority, devotee, query, page, uploaded, upFrom, upTo, donated, doFrom, doTo]
+    [role, allowed, view, stage, kind, priority, devotee, query, page, uploaded, upFrom, upTo, donated, doFrom, doTo, added, adFrom, adTo, sort]
   );
 
   useEffect(() => {
@@ -996,7 +1011,7 @@ export default function WallTable({ view }: { view: WallView }) {
   const counts = data?.counts ?? {};
   const { title, subtitle } = TITLES[view];
   const showMoney = !isPrinter; // phone, amount and receipt are not the printer's to see
-  const cols = (view === "print" ? (isPrinter ? 6 : 8) : view === "contact" ? 10 : 11) + 2; // + Crate, Picture uploaded
+  const cols = (view === "print" ? (isPrinter ? 7 : 9) : view === "contact" ? 10 : 11) + 2; // + Crate, Picture uploaded
 
   const stageTabs = [
     { key: "", label: "All", count: (counts.to_call ?? 0) + (counts.called ?? 0) + (counts.failed ?? 0) + (counts.sent ?? 0) },
@@ -1198,10 +1213,11 @@ export default function WallTable({ view }: { view: WallView }) {
           {view === "print" && r.honoree_name && r.donor_name && <p className="mt-0.5 text-[0.8125rem] text-ink-muted">Donor: {r.donor_name}</p>}
           {view !== "print" && r.honoree_name && <p className="mt-0.5 text-[0.8125rem] text-ink-muted">For {r.honoree_name}</p>}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Badge tone="brand">{KIND_LABEL[r.kind]}</Badge>
+            <Badge tone="brand">{kindName(r)}</Badge>
             {showMoney && r.amount != null && <span className="text-[0.875rem] font-semibold tabular-nums text-ink">{currency(r.amount)}</span>}
             <span className="text-[0.8125rem] text-ink-muted">
-              {view === "print" && isPrinter ? `waiting ${waiting(r.donated_at)}` : shortDate(r.donated_at)}
+              Added {shortDate(r.added_at ?? r.donated_at)}
+              {view === "print" && isPrinter ? ` · waiting ${waiting(r.donated_at)}` : ""}
             </span>
             {r.uploaded_at && <span className="text-[0.8125rem] text-ink-muted">Uploaded {dateTime(r.uploaded_at)}</span>}
             {r.origin === "manual" && <AddedBy row={r} isAdmin={isAdmin} onChanged={() => void load()} />}
@@ -1379,6 +1395,7 @@ export default function WallTable({ view }: { view: WallView }) {
         >
           <option value="">All sevas</option>
           <option value="brick">Brick seva</option>
+          <option value="golden">Golden brick seva</option>
           <option value="square">Square foot seva</option>
           <option value="mandir">Mandir nirmana seva</option>
         </Select>
@@ -1447,6 +1464,42 @@ export default function WallTable({ view }: { view: WallView }) {
             <Input type="date" aria-label="Donated to" value={doTo} min={doFrom || undefined} onChange={(e) => { setDoTo(e.target.value); setPage(1); }} className="w-40" />
           </>
         )}
+        <Select
+          value={added}
+          onChange={(v) => {
+            setAdded(v);
+            setPage(1);
+          }}
+          ariaLabel="Date added"
+          className="w-48"
+        >
+          <option value="">Date added: any time</option>
+          <option value="today">Added today</option>
+          <option value="yesterday">Added yesterday</option>
+          <option value="7d">Added in the last 7 days</option>
+          <option value="30d">Added in the last 30 days</option>
+          <option value="month">Added this month</option>
+          <option value="custom">Added between…</option>
+        </Select>
+        {added === "custom" && (
+          <>
+            <Input type="date" aria-label="Added from" value={adFrom} max={adTo || undefined} onChange={(e) => { setAdFrom(e.target.value); setPage(1); }} className="w-40" />
+            <Input type="date" aria-label="Added to" value={adTo} min={adFrom || undefined} onChange={(e) => { setAdTo(e.target.value); setPage(1); }} className="w-40" />
+          </>
+        )}
+        <Select
+          value={sort}
+          onChange={(v) => {
+            setSort(v);
+            setPage(1);
+          }}
+          ariaLabel="Sort"
+          className="w-44"
+        >
+          <option value="">Sort: usual order</option>
+          <option value="new">Newest first</option>
+          <option value="old">Oldest first</option>
+        </Select>
         {view !== "contact" && (
           <Select
             value={priority}
@@ -1513,7 +1566,7 @@ export default function WallTable({ view }: { view: WallView }) {
           <Th>Seva</Th>
           <Th>Crate</Th>
           {view === "print" && isPrinter && <Th>Waiting</Th>}
-          {view !== "print" && <Th>Date</Th>}
+          <Th>Added</Th>
           <Th>Picture uploaded</Th>
           <Th>Status</Th>
           {view === "contact" && canContact && <Th>Contact</Th>}
@@ -1611,13 +1664,13 @@ export default function WallTable({ view }: { view: WallView }) {
                     </Td>
                   )}
                   <Td>
-                    <Badge tone="brand">{KIND_LABEL[r.kind]}</Badge>
+                    <Badge tone="brand">{kindName(r)}</Badge>
                   </Td>
                   <Td>
                     <CrateCell row={r} editable={canUpload} onSaved={() => void load()} />
                   </Td>
                   {view === "print" && isPrinter && <Td className="whitespace-nowrap">{waiting(r.donated_at)}</Td>}
-                  {view !== "print" && <Td className="whitespace-nowrap">{shortDate(r.donated_at)}</Td>}
+                  <Td className="whitespace-nowrap">{shortDate(r.added_at ?? r.donated_at)}</Td>
                   <Td className="whitespace-nowrap text-xs text-ink-muted">{r.uploaded_at ? dateTime(r.uploaded_at) : "-"}</Td>
                   <Td>
                     {statusBlock(r)}

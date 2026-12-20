@@ -80,6 +80,8 @@ export const WALL_KIND_SQL = `
   END`;
 
 const KINDS = ['brick', 'square', 'mandir'] as const;
+/** What the Seva filter on the table offers: Golden brick is a brick whose seva was named so (it is not a kind of its own). */
+const KIND_FILTERS = ['brick', 'golden', 'square', 'mandir'] as const;
 const PRIORITIES = ['high', 'medium', 'low'] as const;
 const VIEWS = ['contact', 'print', 'all'] as const;
 type View = (typeof VIEWS)[number];
@@ -160,7 +162,9 @@ const derivedSql = (cut = true) => `
          COALESCE(i.status, 'to_print')::text        AS status,
          i.review_note, i.reviewed_at, i.called_at, i.called_by, i.sent_at, i.sent_by, i.share_token,
          COALESCE(i.call_attempts, 0) AS call_attempts, i.last_call_outcome, i.last_call_note, i.last_call_at, i.follow_up_on,
-         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note, i.crate
+         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note, i.crate,
+         (d.purpose ~* 'gold(en)?[ -]*brick') AS golden,
+         d.created_at                                AS added_at
     FROM donations d
     JOIN people p ON p.id = d.person_id
     LEFT JOIN seva_wall_items i ON i.donation_id = d.id
@@ -179,7 +183,9 @@ const MANUAL = `
          i.kind::text, COALESCE(i.donated_on::timestamptz, i.created_at),
          i.priority::text, i.status::text, i.review_note, i.reviewed_at, i.called_at, i.called_by, i.sent_at, i.sent_by, i.share_token,
          i.call_attempts, i.last_call_outcome, i.last_call_note, i.last_call_at, i.follow_up_on,
-         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note, i.crate
+         i.whatsapp_sent_at, i.awaiting_reply_at, i.created_by, i.whatsapp_failed_at, i.whatsapp_failed_note, i.crate,
+         false AS golden,
+         i.created_at AS added_at
     FROM seva_wall_items i
    WHERE i.donation_id IS NULL`;
 
@@ -217,9 +223,9 @@ const PRIORITY_RANK = `CASE w.priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 E
 
 /** What a brick printer is allowed to know about a row. No contact, money or receipt. */
 function forPrinter(row: Record<string, unknown>) {
-  const { ref, donor_name, honoree_name, kind, donated_at, priority, status, review_note, reviewed_at, has_image, uploaded_at,
+  const { ref, donor_name, honoree_name, kind, golden, added_at, donated_at, priority, status, review_note, reviewed_at, has_image, uploaded_at,
     has_previous_image, message_count, last_message_role, awaiting_reply, crate } = row;
-  return { ref, donor_name, honoree_name, kind, donated_at, priority, status, review_note, reviewed_at, has_image, uploaded_at,
+  return { ref, donor_name, honoree_name, kind, golden, added_at, donated_at, priority, status, review_note, reviewed_at, has_image, uploaded_at,
     has_previous_image, message_count, last_message_role, awaiting_reply, crate };
 }
 
@@ -259,7 +265,9 @@ router.get('/', allow(...LOOK), async (req, res) => {
   const asked = String(req.query.view ?? '') as View;
   const view: View = allowed.includes(asked) ? asked : fallback;
 
-  const kind = (KINDS as readonly string[]).includes(String(req.query.kind)) ? String(req.query.kind) : null;
+  const kind = (KIND_FILTERS as readonly string[]).includes(String(req.query.kind)) ? String(req.query.kind) : null;
+  // Newest or oldest first by the day the record was added; blank keeps each table's own working order.
+  const sort = req.query.sort === 'new' ? 'DESC' : req.query.sort === 'old' ? 'ASC' : null;
   const priority = (PRIORITIES as readonly string[]).includes(String(req.query.priority))
     ? String(req.query.priority)
     : null;
@@ -312,9 +320,14 @@ router.get('/', allow(...LOOK), async (req, res) => {
   // The day the donation was made (the brick's own date), as IST calendar days.
   const doFrom = isDay(req.query.donated_from);
   const doTo = isDay(req.query.donated_to);
+  // The day the record was added to DRM (the date shown on each row).
+  const adFrom = isDay(req.query.added_from);
+  const adTo = isDay(req.query.added_to);
   const screenFilters = (vals: unknown[]): string[] => {
     const w2: string[] = [];
-    if (kind) {
+    if (kind === 'golden') w2.push(`(w.kind = 'brick' AND w.golden)`);
+    else if (kind === 'brick') w2.push(`(w.kind = 'brick' AND NOT w.golden)`);
+    else if (kind) {
       vals.push(kind);
       w2.push(`w.kind = $${vals.length}`);
     }
@@ -342,6 +355,10 @@ router.get('/', allow(...LOOK), async (req, res) => {
     if (doFrom || doTo) {
       vals.push(doFrom ?? '1970-01-01', doTo ?? '9999-12-31');
       w2.push(`(w.donated_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $${vals.length - 1}::date AND $${vals.length}::date`);
+    }
+    if (adFrom || adTo) {
+      vals.push(adFrom ?? '1970-01-01', adTo ?? '9999-12-31');
+      w2.push(`(w.added_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $${vals.length - 1}::date AND $${vals.length}::date`);
     }
     if (search && role !== 'brick_printer') {
       vals.push(`%${search}%`);
@@ -371,7 +388,11 @@ router.get('/', allow(...LOOK), async (req, res) => {
   // Longest waiting first inside each. A "call again on" day does NOT move a brick
   // up the table - the reminder arrives in the notification bell instead.
   const order =
-    uploadedTab
+    sort
+      ? uploadedTab
+        ? `pic.uploaded_at ${sort} NULLS LAST, w.ref`
+        : `w.added_at ${sort}, w.ref`
+      : uploadedTab
       ? `pic.uploaded_at DESC NULLS LAST, w.ref`
       : view === 'print'
       ? `(w.status = 'needs_reprint') DESC, ${PRIORITY_RANK}, w.donated_at ASC, w.ref`
