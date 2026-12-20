@@ -19,6 +19,7 @@ import pool from '../db/pool';
 import * as storage from './storage';
 import { publish } from './waEvents';
 import { omniProvider, useOmni } from './omni';
+import { maybeQueueReceiptFallback } from './receiptFallback';
 
 /* ------------------------------------------------------------------ phones */
 
@@ -592,14 +593,15 @@ const RANK: Record<string, number> = { queued: 0, sent: 1, delivered: 2, read: 3
 export type Applied = 'changed' | 'same' | 'missing';
 export async function applyStatus(where: { wamid?: string; id?: string }, status: 'sent' | 'delivered' | 'read' | 'failed', at: Date, error?: string): Promise<Applied> {
   const row = (
-    await pool.query(`SELECT id, status FROM wa_messages WHERE ${where.id ? 'id = $1' : 'wamid = $1'} AND direction = 'outbound'`, [where.id ?? where.wamid])
-  ).rows[0] as { id: string; status: string } | undefined;
+    await pool.query(`SELECT id, status, wamid, body FROM wa_messages WHERE ${where.id ? 'id = $1' : 'wamid = $1'} AND direction = 'outbound'`, [where.id ?? where.wamid])
+  ).rows[0] as { id: string; status: string; wamid: string | null; body: string | null } | undefined;
   if (!row) return 'missing';
   const cur = RANK[row.status] ?? -1;
   if (status === 'failed') {
     if (cur >= 2 || row.status === 'failed') return 'same';
     await pool.query(`UPDATE wa_messages SET status = 'failed', error = $2, status_at = NOW() WHERE id = $1`, [row.id, (error || 'WhatsApp could not deliver this message').slice(0, 300)]);
     await flagWallFailure(row.id, error || 'WhatsApp could not deliver this message');
+    maybeQueueReceiptFallback(row.wamid, row.body, error || '');
     publishConv(row.id, 'status');
     return 'changed';
   }

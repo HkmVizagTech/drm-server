@@ -752,6 +752,29 @@ export function buildOfflineBody(site: SiteKey, input: OfflineDonationInput): Re
   };
 }
 
+export interface ReceiptFallbackAnswer {
+  sent: number;
+  skipped: number;
+  failed: number;
+  results: { messageId: string; ok?: boolean; sent?: boolean; skipped?: boolean; reason?: string; error?: string }[];
+}
+
+/**
+ * Omni accepted these donation receipts and Meta then failed them: ask the HKM site to send each one again from its
+ * Gupshup number. `messageId` is the WhatsApp message id the site stored when it sent the receipt. Up to 50 a call;
+ * the site sends them one after another, so a call can take a minute.
+ */
+export async function requestReceiptFallback(items: { messageId: string; reason: string }[]): Promise<ReceiptFallbackAnswer> {
+  const res = await siteFetch(getSite('hkmv'), '/api/internal/receipt-whatsapp-fallback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: items.slice(0, 50) }),
+    signal: AbortSignal.timeout(240_000),
+  });
+  if (!res.ok) throw new Error(`The HKM site answered ${res.status}.`);
+  return (await res.json()) as ReceiptFallbackAnswer;
+}
+
 export async function createOfflineDonation(
   site: SiteKey,
   input: OfflineDonationInput
